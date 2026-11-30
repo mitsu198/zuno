@@ -90,21 +90,22 @@ function hashEmailCode(email, code) {
   return crypto.createHmac("sha256", JWT_SECRET).update(email + ":" + code).digest("hex");
 }
 async function sendVerificationEmail(email, code) {
-  if (!process.env.BREVO_API_KEY || !process.env.EMAIL_FROM) throw new Error("EMAIL_NOT_CONFIGURED");
-  const response = await fetch("https://api.brevo.com/v3/smtp/email", {
+  if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM) throw new Error("EMAIL_NOT_CONFIGURED");
+  const senderName = process.env.EMAIL_FROM_NAME || "ZUNO";
+  const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
-    headers: { "api-key": process.env.BREVO_API_KEY, "content-type": "application/json", "accept": "application/json" },
+    headers: { "Authorization": `Bearer ${process.env.RESEND_API_KEY}`, "content-type": "application/json" },
     body: JSON.stringify({
-      sender: { name: process.env.EMAIL_FROM_NAME || "ZUNO", email: process.env.EMAIL_FROM },
-      to: [{ email }],
+      from: `${senderName} <${process.env.EMAIL_FROM}>`,
+      to: [email],
       subject: "Код подтверждения ZUNO",
-      htmlContent: `<div style="background:#111116;padding:36px 18px;font-family:Arial,sans-serif;color:#f5f2ff"><div style="max-width:480px;margin:auto;background:#1b1a24;border:1px solid #39334b;border-radius:18px;padding:32px"><div style="font-size:26px;font-weight:800;letter-spacing:3px;color:#a990ff">ZUNO</div><h1 style="font-size:22px;margin:26px 0 8px">Подтверди свою почту</h1><p style="color:#aaa6b7">Введи этот код в приложении, чтобы завершить регистрацию.</p><div style="font-size:34px;font-weight:800;letter-spacing:10px;background:#282338;border-radius:12px;padding:18px;text-align:center;margin:24px 0;color:#fff">${code}</div><p style="color:#888494;font-size:13px">Код действует 10 минут. Если ты не регистрировался в ZUNO, просто проигнорируй это письмо.</p></div></div>`,
-      textContent: `Код подтверждения ZUNO: ${code}. Код действует 10 минут. Если ты не регистрировался, проигнорируй это письмо.`
+      html: `<div style="background:#111116;padding:36px 18px;font-family:Arial,sans-serif;color:#f5f2ff"><div style="max-width:480px;margin:auto;background:#1b1a24;border:1px solid #39334b;border-radius:18px;padding:32px"><div style="font-size:26px;font-weight:800;letter-spacing:3px;color:#a990ff">ZUNO</div><h1 style="font-size:22px;margin:26px 0 8px">Подтверди свою почту</h1><p style="color:#aaa6b7">Введи этот код в приложении, чтобы завершить регистрацию.</p><div style="font-size:34px;font-weight:800;letter-spacing:10px;background:#282338;border-radius:12px;padding:18px;text-align:center;margin:24px 0;color:#fff">${code}</div><p style="color:#888494;font-size:13px">Код действует 10 минут. Если ты не регистрировался в ZUNO, просто проигнорируй это письмо.</p></div></div>`,
+      text: `Код подтверждения ZUNO: ${code}. Код действует 10 минут. Если ты не регистрировался, проигнорируй это письмо.`
     })
   });
   if (!response.ok) {
     const details = await response.text().catch(() => "");
-    console.error("Email provider rejected verification message:", response.status, details.slice(0, 300));
+    console.error("Resend rejected verification message:", response.status, details.slice(0, 300));
     throw new Error("EMAIL_SEND_FAILED");
   }
 }
