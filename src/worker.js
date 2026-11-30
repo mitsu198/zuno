@@ -219,11 +219,14 @@ export default {
       if (existing?.status === "pending") {
         if (String(existing.requester_id) === String(target.id)) {
           await env.DB.prepare("UPDATE friend_requests SET status='accepted' WHERE id=?").bind(existing.id).run();
+          await publishRealtime(env,"friend:accepted",{userId:String(user.id),username:user.username},{userId:String(target.id)});
+          await publishRealtime(env,"friend:accepted",{userId:String(target.id),username:target.username},{userId:String(user.id)});
           return Response.json({ message: "Заявка принята", accepted: true });
         }
         return Response.json({ error: "Заявка уже отправлена" }, { status: 409 });
       }
       await env.DB.prepare("INSERT INTO friend_requests(requester_id,recipient_id) VALUES(?,?)").bind(user.id,target.id).run();
+      await publishRealtime(env,"friend:request",{userId:String(user.id),username:user.username},{userId:String(target.id)});
       return Response.json({ message: "Заявка отправлена" }, { status: 201 });
     }
 
@@ -231,6 +234,9 @@ export default {
     if (acceptMatch && request.method === "POST") {
       const result = await env.DB.prepare("UPDATE friend_requests SET status='accepted' WHERE id=? AND recipient_id=? AND status='pending' RETURNING id").bind(Number(acceptMatch[1]),user.id).first();
       if (!result) return Response.json({ error: "Заявка не найдена" }, { status: 404 });
+      const requester = await env.DB.prepare("SELECT id,username FROM users WHERE id=(SELECT requester_id FROM friend_requests WHERE id=?)").bind(Number(acceptMatch[1])).first();
+      await publishRealtime(env,"friend:accepted",{userId:String(user.id),username:user.username},{userId:String(requester.id)});
+      await publishRealtime(env,"friend:accepted",{userId:String(requester.id),username:requester.username},{userId:String(user.id)});
       return Response.json({ ok: true });
     }
 
