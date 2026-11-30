@@ -166,7 +166,7 @@ function onVoiceUserJoined(m){
   renderVoiceMembers();
 }
 function onVoiceUserLeft({socketId}){
-  const pc=state.voicePeers.get(socketId);if(pc){pc.close();state.voicePeers.delete(socketId)}
+  const pc=state.voicePeers.get(socketId);if(pc){pc.close();state.voicePeers.delete(socketId)}state.voiceScreenSenders.delete(socketId);document.getElementById("voice-screen-"+socketId)?.remove();
   state.voiceMembers=state.voiceMembers.filter(m=>m.socketId!==socketId);renderVoiceMembers();
 }
 function voicePeer(socketId){
@@ -179,8 +179,14 @@ function voicePeer(socketId){
   pc.onicecandidate=e=>{if(e.candidate)state.socket.emit("voice:signal",{toSocketId:socketId,payload:{candidate:e.candidate}})};
   pc.ontrack=e=>{
     if(e.track.kind==="video"){
-      const tile=document.getElementById("voice-screen-"+socketId);
-      const video=tile?.querySelector("video");
+      let tile=document.getElementById("voice-screen-"+socketId);
+      if(!tile){
+        tile=document.createElement("div");tile.id="voice-screen-"+socketId;tile.className="voice-screen-tile hidden";
+        const video=document.createElement("video");video.autoplay=true;video.playsInline=true;
+        const label=document.createElement("span");label.textContent="Экран участника";
+        tile.append(video,label);$("#voiceScreenTiles").append(tile);
+      }
+      const video=tile.querySelector("video");
       if(video){video.srcObject=e.streams[0];video.play().catch(()=>{});tile.classList.remove("hidden")}
       e.track.onmute=()=>tile?.classList.add("hidden");
       e.track.onunmute=()=>tile?.classList.remove("hidden");
@@ -207,6 +213,7 @@ async function toggleVoiceScreenShare(){
     const track=stream.getVideoTracks()[0];
     if(!track){stream.getTracks().forEach(t=>t.stop());return toast("Не удалось получить изображение экрана")}
     state.voiceScreenStream=stream;
+    const selfTile=$("#voice-screen-self");selfTile.querySelector("video").srcObject=stream;selfTile.classList.remove("hidden");
     track.onended=()=>stopVoiceScreenShare();
     for(const [socketId,sender] of state.voiceScreenSenders){
       try{await sender.replaceTrack(track)}catch(e){console.warn("Could not share screen with",socketId,e)}
@@ -226,6 +233,7 @@ async function stopVoiceScreenShare(){
     try{await sender.replaceTrack(null)}catch(e){console.warn("Could not stop screen track",e)}
   }
   stream.getTracks().forEach(t=>t.stop());
+  const selfTile=$("#voice-screen-self");selfTile.querySelector("video").srcObject=null;selfTile.classList.add("hidden");
   $("#voiceScreenShare").textContent="▣ Показать экран";
   $("#voiceScreenShare").classList.remove("sharing");
   if(state.voiceRoom)$("#voiceRoomStatus").textContent="Участников: "+(state.voiceMembers.length+1);
