@@ -22,12 +22,6 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - name: Configure preview JWT secret
-        run: printf '%s' "$JWT_SECRET" | npx wrangler secret put JWT_SECRET --name zuno-preview --config wrangler.preview.jsonc
-        env:
-          JWT_SECRET: ${{ secrets.ZUNO_PREVIEW_JWT_SECRET }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Configure optional Metered voice credentials
         shell: bash
         run: |
