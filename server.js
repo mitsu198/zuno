@@ -201,7 +201,7 @@ app.post("/api/auth/login", authRateLimit, async (req, res) => {
   } catch { res.status(503).json({ error: "База данных недоступна" }); }
 });
 app.get("/api/me", auth, async (req, res) => {
-  try { const r = await query("SELECT id,username,avatar,status FROM users WHERE id=$1", [req.user.id]); if (!r.rows[0]) return res.status(404).json({error:"Аккаунт не найден"}); res.json({user:safeUser(r.rows[0])}); }
+  try { const r = await query("SELECT id,username,avatar,status,bio,custom_status,banner,preferences FROM users WHERE id=$1", [req.user.id]); if (!r.rows[0]) return res.status(404).json({error:"Аккаунт не найден"}); res.json({user:{...safeUser(r.rows[0]),bio:r.rows[0].bio,custom_status:r.rows[0].custom_status,banner:r.rows[0].banner},preferences:r.rows[0].preferences||{}}); }
   catch { res.status(503).json({error:"База данных недоступна"}); }
 });
 app.get("/api/users/:id", auth, async (req,res) => {
@@ -238,7 +238,7 @@ app.get("/api/search", auth, async (req,res) => {
   try{
     const pattern="%"+q+"%";
     const [messages,users]=await Promise.all([
-      query("SELECT m.id,m.content,m.created_at,c.id AS channel_id,c.name AS channel_name,u.username FROM messages m JOIN channels c ON c.id=m.channel_id JOIN memberships mb ON mb.community_id=c.community_id AND mb.user_id=$1 JOIN users u ON u.id=m.user_id WHERE m.content ILIKE $2 ORDER BY m.created_at DESC LIMIT 25",[req.user.id,pattern]),
+      query("SELECT m.id,m.content,m.created_at,c.id AS channel_id,c.name AS channel_name,c.community_id,u.username FROM messages m JOIN channels c ON c.id=m.channel_id JOIN memberships mb ON mb.community_id=c.community_id AND mb.user_id=$1 JOIN users u ON u.id=m.user_id WHERE m.content ILIKE $2 ORDER BY m.created_at DESC LIMIT 25",[req.user.id,pattern]),
       query("SELECT id,username,avatar,status FROM users WHERE id<>$1 AND lower(username) LIKE lower($2) ORDER BY username LIMIT 10",[req.user.id,"%"+q+"%"])
     ]);
     res.json({messages:messages.rows,users:users.rows});
