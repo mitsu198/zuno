@@ -414,7 +414,25 @@ $("#addCommunity").onclick=()=>openModal("create");$("#joinCommunity").onclick=(
 $("#welcomeCreate").onclick=()=>openModal("create");$("#welcomeJoin").onclick=()=>openModal("join");
 $("#inviteButton").onclick=()=>{if(state.community){navigator.clipboard?.writeText(state.community.invite_code);toast("Код приглашения: "+state.community.invite_code)}};
 $("#communityMenu").onclick=()=>{if(state.community)toast("Код приглашения: "+state.community.invite_code)};
-$("#addChannel").onclick=()=>toast("Создание каналов добавим следующим этапом");
+$("#addChannel").onclick=async()=>{
+  if(!state.community)return toast("Сначала выбери сообщество");
+  if(state.community.role!=="owner"&&state.community.role!=="admin"&&state.community.role!=="moderator")return toast("Недостаточно прав для создания канала");
+  const name=prompt("Название текстового канала:");
+  if(!name?.trim())return;
+  try{
+    await api("/api/communities/"+state.community.id+"/channels",{method:"POST",body:JSON.stringify({name:name.trim()})});
+    const d=await api("/api/communities/"+state.community.id+"/channels");
+    state.channels=d.channels;
+    $("#channelList").innerHTML="";
+    state.channels.forEach(ch=>{
+      const b=document.createElement("button");b.className="channel-item";b.innerHTML='<span>#</span><span></span>';
+      b.lastChild.textContent=ch.name;b.onclick=()=>selectChannel(ch);$("#channelList").append(b);
+    });
+    const created=state.channels.find(ch=>ch.name===name.trim());
+    if(created)await selectChannel(created);
+    toast("Канал создан");
+  }catch(e){toast(e.message)}
+};
 $("#logout").onclick=()=>{leaveVoiceRoom();localStorage.removeItem("zuno_token");state.token=null;state.user=null;location.reload()};
 (async()=>{
   if(state.token){try{const d=await api("/api/me");state.user=d.user;await bootChat()}catch{localStorage.removeItem("zuno_token");state.token=null;showAuth()}}
