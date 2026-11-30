@@ -3,7 +3,7 @@ class ZunoSocket {
     this.token=token; this.handlers=new Map(); this.connected=false; this.closed=false; this.ws=null; this.retry=0;
     this.connect();
   }
-  on(event,fn){if(!this.handlers.has(event))this.handlers.set(event,[]);this.handlers.get(event).push(fn);return this}
+  on(event,fn){if(!this.handlers.has(event))this.handlers.set(event,[]);this.handlers.get(event).push(fn);if(event==="connect"&&this.connected){try{fn({reconnected:this.retry>0})}catch(err){console.error("ZUNO realtime handler",err)}}return this}
   emit(event,data={}){if(this.ws?.readyState===WebSocket.OPEN)this.ws.send(JSON.stringify({event,data}));return this}
   dispatch(event,data){for(const fn of this.handlers.get(event)||[]){try{fn(data)}catch(err){console.error("ZUNO realtime handler",err)}}}
   connect(){
