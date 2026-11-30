@@ -86,6 +86,7 @@ async function bootChat(){
     state.socket.on("dm:new",m=>{if(state.dmUser&&String(m.sender_id)===String(state.dmUser.id))appendMessage(m)});
     state.socket.on("friend:request",m=>{toast(m.username+" отправил заявку в друзья");if(state.friendsMode)showFriends()});
     state.socket.on("friend:accepted",m=>{toast(m.username+" теперь у тебя в друзьях");if(state.friendsMode)showFriends()});
+    state.socket.on("notification:new",n=>{notificationItems.unshift(n);notificationItems=notificationItems.slice(0,40);renderNotifications();toast("Новое уведомление")});
     state.socket.on("call:incoming",onIncomingCall);
     state.socket.on("call:ringing",({callId})=>{if(state.call)state.call.callId=callId});
     state.socket.on("call:accepted",onCallAccepted);
@@ -93,6 +94,7 @@ async function bootChat(){
     state.socket.on("call:rejected",()=>finishCall("Друг отклонил вызов",false));
     state.socket.on("call:ended",()=>finishCall("Звонок завершён",false));
     state.socket.on("call:error",d=>{toast(d.message||"Ошибка звонка");if(state.call&&!state.call.callId)finishCall("",false)});
+    await loadNotifications();
 
   }catch(e){toast(e.message)}
 }
@@ -331,6 +333,48 @@ $("#voiceLeave").onclick=leaveVoiceRoom;$("#voiceScreenShare").onclick=toggleVoi
 $("#voiceClose").onclick=()=>$("#voiceOverlay").classList.add("hidden");
 $("#voiceMute").onclick=()=>{const t=state.voiceStream?.getAudioTracks()[0];if(!t)return;t.enabled=!t.enabled;$("#voiceMute").classList.toggle("muted",!t.enabled);$("#voiceMute").textContent=t.enabled?"🎙 Микрофон включён":"🔇 Микрофон выключен"};
 
+
+let notificationItems=[];
+function notificationLabel(n){
+  const who=n.actor?.username||"Пользователь";
+  if(n.kind==="friend_request")return {title:"Новая заявка в друзья",body:who+" хочет добавить тебя"};
+  if(n.kind==="friend_accepted")return {title:"Заявка принята",body:who+" теперь у тебя в друзьях"};
+  if(n.kind==="dm")return {title:"Новое сообщение",body:who+": "+(n.payload?.preview||"Отправил тебе сообщение")};
+  return {title:"Уведомление",body:who};
+}
+function renderNotifications(){
+  const list=$("#notificationsList");if(!list)return;list.innerHTML="";
+  const unread=notificationItems.filter(n=>!n.read_at).length;
+  const badge=$("#notificationBadge");badge.textContent=unread>99?"99+":String(unread);badge.classList.toggle("hidden",!unread);
+  if(!notificationItems.length){list.innerHTML='<p class="notification-empty">Пока уведомлений нет</p>';return}
+  notificationItems.forEach(n=>{
+    const row=document.createElement("button");row.type="button";row.className="notification-item"+(!n.read_at?" unread":"");
+    const avatar=document.createElement("span");avatar.className="notification-avatar";avatar.textContent=initials(n.actor?.username||"Z");
+    const copy=document.createElement("span");copy.className="notification-copy";
+    const label=notificationLabel(n);const title=document.createElement("b");title.textContent=label.title;
+    const body=document.createElement("span");body.textContent=label.body;
+    const time=document.createElement("time");time.textContent=new Date(n.created_at).toLocaleString("ru-RU",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"});
+    copy.append(title,body,time);row.append(avatar,copy);
+    row.onclick=async()=>{
+      if(!n.read_at){try{await api("/api/notifications/"+n.id+"/read",{method:"PATCH"});n.read_at=new Date().toISOString();renderNotifications()}catch(e){toast(e.message)}}
+      $("#notificationsPanel").classList.add("hidden");
+      if(n.kind==="friend_request")await showFriends();
+      else if(n.actor&&n.kind==="dm")await openDm(n.actor);
+      else if(n.actor&&n.kind==="friend_accepted")await openDm(n.actor);
+    };
+    list.append(row);
+  });
+}
+async function loadNotifications(){
+  try{const d=await api("/api/notifications");notificationItems=d.notifications||[];renderNotifications()}
+  catch(e){console.warn("Notifications unavailable",e.message)}
+}
+$("#notificationsButton").onclick=async()=>{$("#notificationsPanel").classList.toggle("hidden");if(!$("#notificationsPanel").classList.contains("hidden"))await loadNotifications()};
+$("#markAllNotifications").onclick=async()=>{
+  try{await api("/api/notifications/read-all",{method:"POST"});notificationItems.forEach(n=>n.read_at=n.read_at||new Date().toISOString());renderNotifications()}
+  catch(e){toast(e.message)}
+};
+document.addEventListener("click",e=>{if(!e.target.closest("#notificationsPanel")&&!e.target.closest("#notificationsButton"))$("#notificationsPanel")?.classList.add("hidden")});
 
 async function showFriends(){
   $("#startAudioCall").classList.add("hidden");$("#startVideoCall").classList.add("hidden");
