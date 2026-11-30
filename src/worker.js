@@ -183,6 +183,59 @@ export default {
       return Response.json({ message }, { status: 201 });
     }
 
+    if (url.pathname === "/api/friends" && request.method === "GET") {
+      const [friends,incoming,outgoing] = await Promise.all([
+        env.DB.prepare("SELECT u.id,u.username,u.avatar,u.status FROM friend_requests f JOIN users u ON u.id=CASE WHEN f.requester_id=? THEN f.recipient_id ELSE f.requester_id END WHERE (f.requester_id=? OR f.recipient_id=?) AND f.status='accepted' ORDER BY lower(u.username)").bind(user.id,user.id,user.id).all(),
+        env.DB.prepare("SELECT f.id,u.id AS user_id,u.username,u.avatar FROM friend_requests f JOIN users u ON u.id=f.requester_id WHERE f.recipient_id=? AND f.status='pending' ORDER BY f.created_at DESC").bind(user.id).all(),
+        env.DB.prepare("SELECT f.id,u.id AS user_id,u.username,u.avatar FROM friend_requests f JOIN users u ON u.id=f.recipient_id WHERE f.requester_id=? AND f.status='pending' ORDER BY f.created_at DESC").bind(user.id).all()
+      ]);
+      return Response.json({ friends: friends.results, incoming: incoming.results, outgoing: outgoing.results });
+    }
+
+    if (url.pathname === "/api/friends/request" && request.method === "POST") {
+      const body = await request.json();
+      const username = String(body.username || "").trim().toLowerCase();
+      if (!username) return Response.json({ error: "Введи ник друга" }, { status: 400 });
+      const target = await env.DB.prepare("SELECT id,username FROM users WHERE lower(username)=?").bind(username).first();
+      if (!target) return Response.json({ error: "Пользователь не найден" }, { status: 404 });
+      if (String(target.id) === String(user.id)) return Response.json({ error: "Нельзя добавить самого себя" }, { status: 400 });
+      const existing = await env.DB.prepare("SELECT id,status,requester_id FROM friend_requests WHERE (requester_id=? AND recipient_id=?) OR (requester_id=? AND recipient_id=?) ORDER BY id DESC LIMIT 1").bind(user.id,target.id,target.id,user.id).first();
+      if (existing?.status === "accepted") return Response.json({ error: "Вы уже друзья" }, { status: 409 });
+      if (existing?.status === "pending") {
+        if (String(existing.requester_id) === String(target.id)) {
+          await env.DB.prepare("UPDATE friend_requests SET status='accepted' WHERE id=?").bind(existing.id).run();
+          return Response.json({ message: "Заявка принята", accepted: true });
+        }
+        return Response.json({ error: "Заявка уже отправлена" }, { status: 409 });
+      }
+      await env.DB.prepare("INSERT INTO friend_requests(requester_id,recipient_id) VALUES(?,?)").bind(user.id,target.id).run();
+      return Response.json({ message: "Заявка отправлена" }, { status: 201 });
+    }
+
+    const acceptMatch = url.pathname.match(/^\/api\/friends\/(\d+)\/accept$/);
+    if (acceptMatch && request.method === "POST") {
+      const result = await env.DB.prepare("UPDATE friend_requests SET status='accepted' WHERE id=? AND recipient_id=? AND status='pending' RETURNING id").bind(Number(acceptMatch[1]),user.id).first();
+      if (!result) return Response.json({ error: "Заявка не найдена" }, { status: 404 });
+      return Response.json({ ok: true });
+    }
+
+    const dmMatch = url.pathname.match(/^\/api\/dms\/(\d+)$/);
+    if (dmMatch && (request.method === "GET" || request.method === "POST")) {
+      const otherId = Number(dmMatch[1]);
+      const friendship = await env.DB.prepare("SELECT 1 AS ok FROM friend_requests WHERE status='accepted' AND ((requester_id=? AND recipient_id=?) OR (requester_id=? AND recipient_id=?))").bind(user.id,otherId,otherId,user.id).first();
+      if (!friendship) return Response.json({ error: request.method === "GET" ? "Личные сообщения доступны только друзьям" : "Сначала добавь пользователя в друзья" }, { status: 403 });
+      if (request.method === "GET") {
+        const result = await env.DB.prepare("SELECT m.id,m.content,m.created_at,m.sender_id,u.username FROM dm_messages m JOIN users u ON u.id=m.sender_id WHERE (m.sender_id=? AND m.recipient_id=?) OR (m.sender_id=? AND m.recipient_id=?) ORDER BY m.created_at DESC LIMIT 100").bind(user.id,otherId,otherId,user.id).all();
+        return Response.json({ messages: result.results.reverse() });
+      }
+      const body = await request.json();
+      const content = String(body.content || "").trim();
+      if (!content || content.length > 2000) return Response.json({ error: "Сообщение должно быть от 1 до 2000 символов" }, { status: 400 });
+      const message = await env.DB.prepare("INSERT INTO dm_messages(sender_id,recipient_id,content) VALUES(?,?,?) RETURNING id,content,created_at,sender_id").bind(user.id,otherId,content).first();
+      message.username = user.username;
+      return Response.json({ message }, { status: 201 });
+    }
+
     if (url.pathname.startsWith("/realtime/")) {
       const room = url.pathname.slice("/realtime/".length);
       if (!room || room.length > 120) return new Response("Invalid room", { status: 400 });
