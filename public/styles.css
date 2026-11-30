@@ -94,3 +94,92 @@ body{background:#313338;color:#f2f3f5;font-family:"gg sans","DM Sans",system-ui,
 .auth-foot{color:#949ba4}
 @media(max-width:1100px){.workspace{grid-template-columns:72px 232px minmax(280px,1fr)}.member-panel{display:none}}
 @media(max-width:680px){.workspace{grid-template-columns:56px minmax(0,1fr)}.rail{padding-top:10px}.rail-logo,.community-icon,.rail-add,.rail-join{width:42px;height:42px}.community-icon.active:before,.community-icon:hover:before{left:-7px}.main-panel{min-width:0}.topbar{height:48px;min-height:48px;padding:0 12px}.message-list{padding:14px 12px}.composer{margin:0 10px 12px}.auth-card{padding:26px 22px}}
+
+
+/* Discord-style layout polish */
+:root{--discord-blurple:#5865f2;--discord-hover:#35373c;--discord-active:#404249;--discord-muted:#949ba4}
+.workspace{grid-template-columns:72px 240px minmax(320px,1fr) 240px;gap:0}
+.rail{overflow-y:auto;scrollbar-width:none}
+.rail::-webkit-scrollbar,.sidebar::-webkit-scrollbar,.member-panel::-webkit-scrollbar,.message-list::-webkit-scrollbar{width:0}
+.rail-logo{position:relative;font-size:0;background:#5865f2}
+.rail-logo:before{content:"";width:23px;height:17px;border-radius:8px 8px 7px 7px;background:#fff;clip-path:polygon(0 10%,18% 0,28% 8%,72% 8%,82% 0,100% 10%,92% 88%,75% 100%,65% 86%,35% 86%,25% 100%,8% 88%)}
+.rail-logo:after{content:"••";position:absolute;color:#5865f2;font-size:10px;letter-spacing:4px;top:15px;left:17px}
+.side-head{height:48px;min-height:48px;cursor:pointer;position:relative}
+.side-head h2{font-size:15px;font-weight:650;letter-spacing:.05px}
+.side-head>div{display:flex;align-items:center}
+.side-head:after{content:"⌄";font-size:18px;color:#b5bac1;margin-left:auto;margin-right:2px;transform:translateY(-1px)}
+.side-head .icon-btn{position:absolute;right:9px;opacity:0;width:28px;height:28px}
+.side-head:hover .icon-btn{opacity:1}
+.side-search{display:none}
+.side-section{padding:18px 8px 5px 16px}
+.side-section button{width:22px;height:22px;border-radius:4px;font-size:20px;line-height:1}
+.side-section button:hover{color:#f2f3f5;background:#404249}
+.channel-list{padding:4px 8px 8px}
+.channel-item{height:34px;min-height:34px;padding:0 8px;font-size:14px;letter-spacing:.05px}
+.channel-item span:first-child{font-size:21px;font-weight:400;line-height:1;color:#80848e}
+.channel-item.active{font-weight:500}
+.channel-item.active:after{content:"";margin-left:auto;width:3px;height:18px;border-radius:3px;background:#fff;opacity:.0}
+.voice-placeholder{background:transparent;padding:7px 8px;margin:2px 8px 8px}
+.voice-placeholder:hover{background:#35373c}
+.profile-bar{min-height:53px}
+.profile-bar .icon-btn{width:30px;height:30px;font-size:18px}
+.main-panel{min-height:0}
+.topbar{position:relative;z-index:1}
+.crumb{min-width:0}
+.crumb b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top-actions{align-items:center;gap:12px}
+.top-actions .icon-btn{width:25px;height:30px;font-size:18px;color:#b5bac1}
+.top-actions .icon-btn:hover{color:#f2f3f5;background:transparent}
+.message-list{scrollbar-width:thin;scrollbar-color:#1e1f22 transparent;padding:20px 16px 26px}
+.message-list::-webkit-scrollbar{width:8px}
+.message-list::-webkit-scrollbar-thumb{background:#1e1f22;border-radius:8px}
+.message{padding:1px 0}
+.message .user-avatar{flex:0 0 40px}
+.message-body{flex:1}
+.message-meta b{cursor:pointer}
+.message-meta b:hover{text-decoration:underline}
+.composer{min-height:44px;margin-bottom:24px}
+.composer:focus-within{box-shadow:0 0 0 1px #5865f2}
+.composer input::placeholder{color:#949ba4}
+.send-btn{width:30px;height:30px;font-weight:700}
+.member-panel{overflow-y:auto;scrollbar-width:thin;scrollbar-color:#1e1f22 transparent;padding:22px 12px}
+.member-head{font-size:12px;font-weight:700}
+.member-group{margin:22px 0 7px;padding-left:8px}
+.member{min-height:42px}
+.member .user-avatar{width:32px;height:32px}
+.member i{position:relative;width:12px;height:12px;border:3px solid #2b2d31;box-sizing:content-box;margin-right:1px}
+.tip-card{margin:26px 4px 0}
+.welcome{margin:auto}
+.welcome-orb{width:72px;height:72px}
+.auth-shell{background:#313338}
+.auth-brand{margin-bottom:24px}
+.auth-brand .brand-mark{width:38px;height:38px}
+.auth-card{width:min(100%,480px);padding:32px}
+.auth-card h1{text-align:center;font-size:25px;margin-top:8px}
+.auth-card>p{text-align:center;margin-bottom:22px}
+.auth-card>.eyebrow{text-align:center}
+.field{gap:8px;margin:16px 0}
+.field label{font-size:11px}
+.field input{height:42px}
+.primary{min-height:40px}
+@media(min-width:1101px){
+ .workspace{grid-template-columns:72px 240px minmax(360px,1fr) 240px}
+ .member-panel{display:block}
+}
+@media(max-width:1100px){
+ .workspace{grid-template-columns:72px 232px minmax(280px,1fr)}
+ .member-panel{display:none}
+}
+@media(max-width:680px){
+ .workspace{grid-template-columns:56px minmax(0,1fr)}
+ .rail{padding-left:0;padding-right:0}
+ .rail-logo,.community-icon,.rail-add,.rail-join{width:42px;height:42px}
+ .rail-logo:after{left:14px;top:13px}
+ .side-head{height:48px}
+ .message-list{gap:16px;padding:14px 12px}
+ .message .user-avatar{width:36px;height:36px;flex-basis:36px}
+ .message-meta b{font-size:14px}
+ .message-body p{font-size:14px}
+ .composer{margin:0 10px 12px;min-height:44px}
+ .top-desc{display:none}
+}
