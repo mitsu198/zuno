@@ -177,3 +177,27 @@ button:focus-visible,input:focus-visible{outline:2px solid #a89cff;outline-offse
 .message-edited{color:#777f96;font-size:9px;font-weight:500}
 @media(max-width:680px){.message{padding-right:4px}.message-actions{position:static;opacity:1;transform:none;margin:5px 0 0 45px}.message-actions button{width:30px;height:29px}}
 @media(hover:none){.message-actions{opacity:1;transform:none}}
+
+/* Search, profile settings and optional light theme */
+.modal-results{display:flex;flex-direction:column;gap:7px;max-height:42vh;overflow:auto;margin-top:12px}
+.modal-results> b{margin-top:7px;color:#b9b1ff;font-size:11px;text-transform:uppercase;letter-spacing:.08em}
+.search-result{display:flex;flex-direction:column;gap:4px;width:100%;padding:10px 12px;border:1px solid #ffffff12;border-radius:10px;background:#ffffff07;color:#eef0fa;text-align:left;cursor:pointer}
+.search-result:hover{background:#8877ff1c;border-color:#8877ff66}
+.search-result b{font-size:12px}.search-result span{font-size:11px;color:#aab1c5;overflow-wrap:anywhere}
+:root[data-theme="light"]{color-scheme:light;--bg:#f4f5fb;--rail:#e7e9f2;--side:#fff;--side2:#f0f1f7;--line:#151b2a18;--text:#202437;--muted:#6f778b;--surface:#fff;--surface2:#eef0f7}
+:root[data-theme="light"] body{background:#f4f5fb;color:#202437}
+:root[data-theme="light"] .workspace,:root[data-theme="light"] .main-panel{background:#f4f5fb}
+:root[data-theme="light"] .sidebar,:root[data-theme="light"] .member-panel{background:#fff;color:#202437}
+:root[data-theme="light"] .topbar{background:#ffffffdd;border-color:#20243718}
+:root[data-theme="light"] .message-body p,:root[data-theme="light"] .message-meta b{color:#30364b}
+:root[data-theme="light"] .composer{background:#e8eaf2;border:1px solid #20243718}
+:root[data-theme="light"] .composer input{color:#202437}
+:root[data-theme="light"] .channel-item{color:#667087}
+:root[data-theme="light"] .channel-item:hover,:root[data-theme="light"] .channel-item.active{background:#ecebff;color:#5145a8}
+:root[data-theme="light"] .profile-bar{background:#f0f1f7}
+:root[data-theme="light"] .side-search{background:#f0f1f7;color:#697187}
+:root[data-theme="light"] .modal{background:#fff;color:#202437}
+:root[data-theme="light"] .modal input{background:#f4f5fb;color:#202437;border-color:#dfe2ec}
+:root[data-theme="light"] .search-result{background:#f5f6fb;color:#202437;border-color:#e4e6ef}
+:root[data-theme="light"] .search-result span{color:#6f778b}
+@media(max-width:680px){.top-actions #searchButton{display:grid;place-items:center;width:34px;height:34px}}
