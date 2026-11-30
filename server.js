@@ -90,6 +90,15 @@ async function initDb() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE INDEX IF NOT EXISTS dm_pair_created ON dm_messages(sender_id, recipient_id, created_at);
+    CREATE TABLE IF NOT EXISTS voice_rooms (
+      id BIGSERIAL PRIMARY KEY,
+      community_id BIGINT NOT NULL REFERENCES communities(id) ON DELETE CASCADE,
+      name VARCHAR(48) NOT NULL,
+      created_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS voice_rooms_community ON voice_rooms(community_id,id);
+
   `);
 }
 function auth(req, res, next) {
@@ -279,6 +288,25 @@ app.post("/api/dms/:userId", auth, async (req,res) => {
   } catch { res.status(503).json({error:"Не удалось отправить сообщение"}); }
 });
 
+
+app.get("/api/communities/:id/voice-rooms", auth, async (req,res) => {
+  try {
+    const member=await query("SELECT 1 FROM memberships WHERE community_id=$1 AND user_id=$2",[req.params.id,req.user.id]);
+    if(!member.rowCount) return res.status(403).json({error:"Нет доступа"});
+    const rooms=await query("SELECT id,name FROM voice_rooms WHERE community_id=$1 ORDER BY id",[req.params.id]);
+    res.json({rooms:rooms.rows});
+  } catch { res.status(503).json({error:"Не удалось загрузить голосовые комнаты"}); }
+});
+app.post("/api/communities/:id/voice-rooms", auth, async (req,res) => {
+  const name=String(req.body.name||"").trim().slice(0,48);
+  if(!name) return res.status(400).json({error:"Укажи название комнаты"});
+  try {
+    const member=await query("SELECT 1 FROM memberships WHERE community_id=$1 AND user_id=$2",[req.params.id,req.user.id]);
+    if(!member.rowCount) return res.status(403).json({error:"Нет доступа"});
+    const r=await query("INSERT INTO voice_rooms(community_id,name,created_by) VALUES($1,$2,$3) RETURNING id,name",[req.params.id,name,req.user.id]);
+    res.status(201).json({room:r.rows[0]});
+  } catch { res.status(503).json({error:"Не удалось создать комнату"}); }
+});
 io.use((socket,next) => {
   try { socket.user = jwt.verify(socket.handshake.auth?.token || "", JWT_SECRET); next(); }
   catch { next(new Error("unauthorized")); }
@@ -298,6 +326,32 @@ io.on("connection", socket => {
       const r = await query("SELECT 1 FROM channels c JOIN memberships m ON m.community_id=c.community_id WHERE c.id=$1 AND m.user_id=$2",[channelId,socket.user.id]);
       if (r.rowCount) socket.join("channel:"+channelId);
     } catch {}
+  });
+
+  socket.on("voice:join", async ({roomId}={}) => {
+    try {
+      if(socket.data.voiceRoom) socket.leave("voice:"+socket.data.voiceRoom);
+      const access=await query("SELECT r.id,r.community_id,r.name FROM voice_rooms r JOIN memberships m ON m.community_id=r.community_id WHERE r.id=$1 AND m.user_id=$2",[roomId,socket.user.id]);
+      if(!access.rowCount) return socket.emit("voice:error",{message:"Нет доступа к комнате"});
+      const room=String(roomId), roomKey="voice:"+room;
+      const peers=(await io.in(roomKey).fetchSockets()).map(x=>({socketId:x.id,userId:String(x.user.id),username:x.user.username}));
+      socket.data.voiceRoom=room;
+      socket.join(roomKey);
+      socket.emit("voice:members",{roomId:room,members:peers});
+      socket.to(roomKey).emit("voice:user-joined",{socketId:socket.id,userId:String(socket.user.id),username:socket.user.username});
+    } catch { socket.emit("voice:error",{message:"Не удалось подключиться к комнате"}); }
+  });
+  socket.on("voice:leave", () => {
+    const room=socket.data.voiceRoom;
+    if(!room) return;
+    socket.to("voice:"+room).emit("voice:user-left",{socketId:socket.id});
+    socket.leave("voice:"+room);delete socket.data.voiceRoom;
+  });
+  socket.on("voice:signal", ({toSocketId,payload}={}) => {
+    const room=socket.data.voiceRoom;
+    if(!room||!toSocketId||!payload) return;
+    const target=io.sockets.sockets.get(toSocketId);
+    if(target?.data.voiceRoom===room) target.emit("voice:signal",{fromSocketId:socket.id,payload});
   });
   socket.on("call:invite", async ({ toUserId, mode }) => {
     try {
