@@ -227,6 +227,19 @@ app.get("/api/communities/:id/channels", auth, async (req,res) => {
     res.json({channels:r.rows});
   } catch { res.status(503).json({error:"База данных недоступна"}); }
 });
+app.post("/api/communities/:id/channels", auth, async (req,res) => {
+  const name=String(req.body.name||"").trim();
+  if(!name||name.length>48) return res.status(400).json({error:"Название канала должно быть от 1 до 48 символов"});
+  if(!/^[\\p{L}\\p{N}_-]+$/u.test(name)) return res.status(400).json({error:"Используй буквы, цифры, дефис или подчёркивание"});
+  try {
+    const membership=await query("SELECT role FROM memberships WHERE user_id=$1 AND community_id=$2",[req.user.id,req.params.id]);
+    if(!membership.rowCount) return res.status(403).json({error:"Нет доступа к сообществу"});
+    if(membership.rows[0].role!=="owner" && membership.rows[0].role!=="admin" && membership.rows[0].role!=="moderator") return res.status(403).json({error:"Создавать каналы могут только владелец и модераторы"});
+    const created=await query("INSERT INTO channels(community_id,name,kind) VALUES($1,$2,'text') RETURNING id,name,kind",[req.params.id,name]);
+    res.status(201).json({channel:created.rows[0]});
+  } catch { res.status(503).json({error:"Не удалось создать канал"}); }
+});
+
 app.get("/api/channels/:id/messages", auth, async (req,res) => {
   try {
     const access = await query("SELECT 1 FROM memberships m JOIN channels c ON c.community_id=m.community_id WHERE m.user_id=$1 AND c.id=$2",[req.user.id,req.params.id]);
