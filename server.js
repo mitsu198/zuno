@@ -241,7 +241,7 @@ app.get("/api/communities/:id/channels", auth, async (req,res) => {
 app.post("/api/communities/:id/channels", auth, async (req,res) => {
   const name=String(req.body.name||"").trim();
   if(!name||name.length>48) return res.status(400).json({error:"Название канала должно быть от 1 до 48 символов"});
-  if(!/^[\\p{L}\\p{N}_-]+$/u.test(name)) return res.status(400).json({error:"Используй буквы, цифры, дефис или подчёркивание"});
+  if(!/^[\p{L}\p{N}_-]+$/u.test(name)) return res.status(400).json({error:"Используй буквы, цифры, дефис или подчёркивание"});
   try {
     const membership=await query("SELECT role FROM memberships WHERE user_id=$1 AND community_id=$2",[req.user.id,req.params.id]);
     if(!membership.rowCount) return res.status(403).json({error:"Нет доступа к сообществу"});
