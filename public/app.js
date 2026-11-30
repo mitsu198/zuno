@@ -130,7 +130,7 @@ $("#addVoiceRoom").onclick=async()=>{
   catch(e){toast(e.message)}
 };
 async function joinVoiceRoom(room){
-  if(state.voiceRoom)return toast("Сначала выйди из текущей голосовой комнаты");
+  if(state.voiceRoom){if(state.voiceRoom.id===String(room.id)){$("#voiceOverlay").classList.remove("hidden");return}return toast("Сначала выйди из текущей голосовой комнаты")};
   if(!state.socket?.connected)return toast("Подключаемся к серверу. Попробуй ещё раз");
   if(!navigator.mediaDevices?.getUserMedia)return toast("Браузер не поддерживает голосовые комнаты");
   try{
@@ -162,7 +162,7 @@ function onVoiceUserLeft({socketId}){
 }
 function voicePeer(socketId){
   let pc=state.voicePeers.get(socketId);if(pc)return pc;
-  pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"},{urls:"stun:stun1.l.google.com:19302"}]});
+  pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"},{urls:"stun:stun1.l.google.com:19302"}]});pc.pendingVoiceIce=[];
   state.voiceStream?.getTracks().forEach(t=>pc.addTrack(t,state.voiceStream));
   pc.onicecandidate=e=>{if(e.candidate)state.socket.emit("voice:signal",{toSocketId:socketId,payload:{candidate:e.candidate}})};
   pc.ontrack=e=>{let audio=document.getElementById("voice-audio-"+socketId);if(!audio){audio=document.createElement("audio");audio.id="voice-audio-"+socketId;audio.autoplay=true;audio.playsInline=true;document.body.append(audio)}audio.srcObject=e.streams[0];audio.play().catch(()=>{})};
@@ -174,7 +174,7 @@ async function createVoiceOffer(socketId){
 }
 async function onVoiceSignal({fromSocketId,payload}){
   if(!state.voiceRoom)return;
-  try{const pc=voicePeer(fromSocketId);if(payload.description){await pc.setRemoteDescription(payload.description);if(payload.description.type==="offer"){const answer=await pc.createAnswer();await pc.setLocalDescription(answer);state.socket.emit("voice:signal",{toSocketId:fromSocketId,payload:{description:pc.localDescription}})}}else if(payload.candidate)await pc.addIceCandidate(payload.candidate)}catch(e){console.warn("Voice signaling failed",e)}
+  try{const pc=voicePeer(fromSocketId);if(payload.description){await pc.setRemoteDescription(payload.description);while(pc.pendingVoiceIce.length)await pc.addIceCandidate(pc.pendingVoiceIce.shift());if(payload.description.type==="offer"){const answer=await pc.createAnswer();await pc.setLocalDescription(answer);state.socket.emit("voice:signal",{toSocketId:fromSocketId,payload:{description:pc.localDescription}})}}else if(payload.candidate){if(pc.remoteDescription)await pc.addIceCandidate(payload.candidate);else pc.pendingVoiceIce.push(payload.candidate)}}catch(e){console.warn("Voice signaling failed",e)}
 }
 function leaveVoiceRoom(){
   if(!state.voiceRoom)return;state.socket?.emit("voice:leave");
