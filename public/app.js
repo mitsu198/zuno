@@ -86,9 +86,11 @@ function appendMessage(m){
   $("#messageList").append(el);$("#messageList").scrollTop=$("#messageList").scrollHeight;
 }
 $("#messageForm").onsubmit=async e=>{
-  e.preventDefault();const content=$("#messageInput").value.trim();if(!content||!state.channel)return;$("#messageInput").value="";
-  try{const d=await api("/api/channels/"+state.channel.id+"/messages",{method:"POST",body:JSON.stringify({content})});appendMessage(d.message)}
-  catch(err){toast(err.message)}
+  e.preventDefault();const content=$("#messageInput").value.trim();if(!content||(!state.channel&&!state.dmUser))return;$("#messageInput").value="";
+  try{
+    const url=state.dmUser?"/api/dms/"+state.dmUser.id:"/api/channels/"+state.channel.id+"/messages";
+    const d=await api(url,{method:"POST",body:JSON.stringify({content})});appendMessage(d.message);
+  }catch(err){toast(err.message)}
 };
 
 async function showFriends(){
