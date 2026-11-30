@@ -57,7 +57,7 @@ async function bootChat(){
     state.socket.on("voice:user-joined",onVoiceUserJoined);
     state.socket.on("voice:user-left",onVoiceUserLeft);
     state.socket.on("voice:signal",onVoiceSignal);
-    state.socket.on("voice:error",d=>toast(d.message||"Ошибка голосовой комнаты"));
+    state.socket.on("voice:error",d=>{toast(d.message||"Ошибка голосовой комнаты");if(state.voiceRoom&&!state.voiceMembers.length&&!state.voicePeers.size)leaveVoiceRoom()});
 
   }catch(e){toast(e.message)}
 }
