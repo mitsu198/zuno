@@ -335,6 +335,7 @@ io.on("connection", socket => {
       if(!access.rowCount) return socket.emit("voice:error",{message:"Нет доступа к комнате"});
       const room=String(roomId), roomKey="voice:"+room;
       const peers=(await io.in(roomKey).fetchSockets()).map(x=>({socketId:x.id,userId:String(x.user.id),username:x.user.username}));
+      if(peers.length>=10) return socket.emit("voice:error",{message:"Комната заполнена — максимум 10 участников"});
       socket.data.voiceRoom=room;
       socket.join(roomKey);
       socket.emit("voice:members",{roomId:room,members:peers});
