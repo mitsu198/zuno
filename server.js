@@ -236,7 +236,15 @@ app.get("/api/search", auth, async (req,res) => {
   const q=String(req.query.q||"").trim().slice(0,80);
   if(q.length<2)return res.status(400).json({error:"Введи минимум 2 символа"});
   try{
-    const pattern="%"+q.replace(/[\\%_]/g,"\\app.get("/api/communities", auth, async (req,res) => {")+"%";
+    const pattern="%"+q+"%";
+    const [messages,users]=await Promise.all([
+      query("SELECT m.id,m.content,m.created_at,c.id AS channel_id,c.name AS channel_name,u.username FROM messages m JOIN channels c ON c.id=m.channel_id JOIN memberships mb ON mb.community_id=c.community_id AND mb.user_id=$1 JOIN users u ON u.id=m.user_id WHERE m.content ILIKE $2 ORDER BY m.created_at DESC LIMIT 25",[req.user.id,pattern]),
+      query("SELECT id,username,avatar,status FROM users WHERE id<>$1 AND lower(username) LIKE lower($2) ORDER BY username LIMIT 10",[req.user.id,"%"+q+"%"])
+    ]);
+    res.json({messages:messages.rows,users:users.rows});
+  }catch{res.status(503).json({error:"Поиск временно недоступен"});}
+});
+app.get("/api/communities", auth, async (req,res) => {")+"%";
     const [messages,users]=await Promise.all([
       query("SELECT m.id,m.content,m.created_at,c.id AS channel_id,c.name AS channel_name,u.username FROM messages m JOIN channels c ON c.id=m.channel_id JOIN memberships mb ON mb.community_id=c.community_id AND mb.user_id=$1 JOIN users u ON u.id=m.user_id WHERE m.content ILIKE $2 ESCAPE '\\\\' ORDER BY m.created_at DESC LIMIT 25",[req.user.id,pattern]),
       query("SELECT id,username,avatar,status FROM users WHERE id<>$1 AND lower(username) LIKE lower($2) ORDER BY username LIMIT 10",[req.user.id,"%"+q+"%"])
