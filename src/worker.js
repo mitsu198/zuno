@@ -364,7 +364,17 @@ export default {
     if (url.pathname.startsWith("/realtime/")) {
       const room = url.pathname.slice("/realtime/".length);
       if (!room || room.length > 120) return new Response("Invalid room", { status: 400 });
-      return env.REALTIME.get(env.REALTIME.idFromName(room)).fetch(request);
+      const token = url.searchParams.get("token") || "";
+      const authRequest = new Request(request, { headers: new Headers(request.headers) });
+      authRequest.headers.set("Authorization", "Bearer " + token);
+      const realtimeUser = await authenticate(authRequest, env);
+      if (!realtimeUser) return new Response("Unauthorized", { status: 401 });
+      const headers = new Headers(request.headers);
+      headers.set("X-Zuno-User-Id", String(realtimeUser.id));
+      headers.set("X-Zuno-Username", String(realtimeUser.username || ""));
+      headers.set("X-Zuno-Avatar", String(realtimeUser.avatar || ""));
+      const forwarded = new Request(request, { headers });
+      return env.REALTIME.get(env.REALTIME.idFromName("global")).fetch(forwarded);
     }
 
     if (url.pathname.startsWith("/api/")) {
@@ -376,26 +386,139 @@ export default {
 };
 
 class ZunoRealtimeRoom {
-  constructor(state) { this.state = state; }
-
-  async fetch(request) {
-    if (request.headers.get("Upgrade") !== "websocket") return new Response("WebSocket upgrade required", { status: 426 });
-    const pair = new WebSocketPair();
-    const client = pair[0];
-    const server = pair[1];
-    this.state.acceptWebSocket(server);
-    server.send(JSON.stringify({ type: "ready" }));
-    return new Response(null, { status: 101, webSocket: client });
+  constructor(state, env) {
+    this.state = state;
+    this.env = env;
+    this.calls = new Map();
   }
 
-  async webSocketMessage(socket, message) {
-    const payload = typeof message === "string" ? message : "";
-    if (payload.length > 8192) return;
-    for (const peer of this.state.getWebSockets()) {
-      if (peer !== socket) { try { peer.send(payload); } catch {} }
+  send(socket, event, data = {}) {
+    try { socket.send(JSON.stringify({ event, data })); } catch {}
+  }
+
+  peers() { return this.state.getWebSockets(); }
+
+  attachment(socket) {
+    try { return socket.deserializeAttachment() || {}; } catch { return {}; }
+  }
+
+  broadcast(event, data, filter = () => true, except = null) {
+    for (const socket of this.peers()) {
+      if (socket !== except && filter(this.attachment(socket))) this.send(socket,event,data);
     }
   }
 
-  async webSocketClose(socket) { try { socket.close(); } catch {} }
-  async webSocketError(socket) { try { socket.close(1011, "Realtime error"); } catch {} }
+  async fetch(request) {
+    if (request.headers.get("Upgrade") !== "websocket") return new Response("WebSocket upgrade required", { status: 426 });
+    const userId = request.headers.get("X-Zuno-User-Id");
+    const username = request.headers.get("X-Zuno-Username");
+    if (!userId || !username) return new Response("Unauthorized", { status: 401 });
+    const pair = new WebSocketPair();
+    const client = pair[0], server = pair[1];
+    server.serializeAttachment({ id: crypto.randomUUID(), userId, username, avatar: request.headers.get("X-Zuno-Avatar") || "", channels: [], voiceRoom: null });
+    this.state.acceptWebSocket(server);
+    this.send(server,"connect",{ id: this.attachment(server).id });
+    return new Response(null,{status:101,webSocket:client});
+  }
+
+  async webSocketMessage(socket, raw) {
+    if (typeof raw !== "string" || raw.length > 12000) return;
+    let packet;
+    try { packet = JSON.parse(raw); } catch { return; }
+    const event = String(packet.event || "");
+    const data = packet.data || {};
+    const own = this.attachment(socket);
+    if (!event || !own.userId) return;
+
+    if (event === "channel:join") {
+      const channelId = Number(data.channelId ?? data);
+      const access = await this.env.DB.prepare("SELECT 1 AS ok FROM channels c JOIN memberships m ON m.community_id=c.community_id WHERE c.id=? AND m.user_id=?").bind(channelId,own.userId).first();
+      if (!access) return this.send(socket,"realtime:error",{message:"Нет доступа к каналу"});
+      own.channels = [...new Set([...(own.channels || []),String(channelId)])];
+      socket.serializeAttachment(own);
+      return;
+    }
+
+    if (event === "voice:join") {
+      const roomId = Number(data.roomId);
+      const access = await this.env.DB.prepare("SELECT 1 AS ok FROM voice_rooms r JOIN memberships m ON m.community_id=r.community_id WHERE r.id=? AND m.user_id=?").bind(roomId,own.userId).first();
+      if (!access) return this.send(socket,"voice:error",{message:"Нет доступа к комнате"});
+      const room = String(roomId);
+      const members = this.peers().filter(p => this.attachment(p).voiceRoom === room);
+      if (members.length >= 10) return this.send(socket,"voice:error",{message:"Комната заполнена — максимум 10 участников"});
+      if (own.voiceRoom) this.leaveVoice(socket,own);
+      const peers = members.map(p => { const a=this.attachment(p); return {socketId:a.id,userId:a.userId,username:a.username}; });
+      own.voiceRoom = room; socket.serializeAttachment(own);
+      this.send(socket,"voice:members",{roomId:room,members:peers});
+      this.broadcast("voice:user-joined",{socketId:own.id,userId:own.userId,username:own.username},a=>a.voiceRoom===room,socket);
+      return;
+    }
+
+    if (event === "voice:leave") return this.leaveVoice(socket,own);
+    if (event === "voice:signal") {
+      if (!own.voiceRoom || !data.toSocketId || !data.payload) return;
+      const target = this.peers().find(p => this.attachment(p).id === String(data.toSocketId) && this.attachment(p).voiceRoom === own.voiceRoom);
+      if (target) this.send(target,"voice:signal",{fromSocketId:own.id,payload:data.payload});
+      return;
+    }
+
+    if (event === "call:invite") {
+      const toUserId=String(data.toUserId || ""), mode=data.mode;
+      if (!toUserId || toUserId===own.userId || !["audio","video"].includes(mode)) return this.send(socket,"call:error",{message:"Некорректный вызов"});
+      if ([...this.calls.values()].some(c=>c.callerSocketId===own.id||c.calleeSocketId===own.id)) return this.send(socket,"call:error",{message:"Ты уже участвуешь в звонке"});
+      const friendship=await this.env.DB.prepare("SELECT 1 AS ok FROM friend_requests WHERE status='accepted' AND ((requester_id=? AND recipient_id=?) OR (requester_id=? AND recipient_id=?))").bind(own.userId,toUserId,toUserId,own.userId).first();
+      if (!friendship) return this.send(socket,"call:error",{message:"Звонить можно только друзьям"});
+      const target=this.peers().find(p=>this.attachment(p).userId===toUserId && ![...this.calls.values()].some(c=>c.callerSocketId===this.attachment(p).id||c.calleeSocketId===this.attachment(p).id));
+      if (!target) return this.send(socket,"call:error",{message:"Друг сейчас не в сети или занят"});
+      const targetData=this.attachment(target), callId=crypto.randomUUID().replace(/-/g,"");
+      this.calls.set(callId,{callerSocketId:own.id,calleeSocketId:targetData.id,mode,callerUserId:own.userId,calleeUserId:toUserId});
+      this.send(target,"call:incoming",{callId,mode,from:{id:own.userId,username:own.username}});
+      return this.send(socket,"call:ringing",{callId,mode,toUserId});
+    }
+
+    if (event.startsWith("call:")) {
+      const callId=String(data.callId || ""), call=this.calls.get(callId);
+      if (!call) return;
+      if (event==="call:accept" && call.calleeSocketId===own.id) {
+        call.accepted=true; this.send(socket,"call:accepted",{callId,role:"callee",mode:call.mode});
+        const peer=this.peers().find(p=>this.attachment(p).id===call.callerSocketId);
+        if(peer)this.send(peer,"call:accepted",{callId,role:"caller",mode:call.mode});
+      } else if (event==="call:signal" && call.accepted && (call.callerSocketId===own.id||call.calleeSocketId===own.id)) {
+        const peerId=call.callerSocketId===own.id?call.calleeSocketId:call.callerSocketId;
+        const peer=this.peers().find(p=>this.attachment(p).id===peerId);
+        if(peer)this.send(peer,"call:signal",{callId,payload:data.payload});
+      } else if (event==="call:reject" && call.calleeSocketId===own.id) {
+        const peer=this.peers().find(p=>this.attachment(p).id===call.callerSocketId);
+        if(peer)this.send(peer,"call:rejected",{callId});
+        this.calls.delete(callId);
+      } else if (event==="call:end" && (call.callerSocketId===own.id||call.calleeSocketId===own.id)) {
+        const peerId=call.callerSocketId===own.id?call.calleeSocketId:call.callerSocketId;
+        const peer=this.peers().find(p=>this.attachment(p).id===peerId);
+        if(peer)this.send(peer,"call:ended",{callId});
+        this.calls.delete(callId);
+      }
+    }
+  }
+
+  leaveVoice(socket, own) {
+    const room=own.voiceRoom;
+    if(!room)return;
+    this.broadcast("voice:user-left",{socketId:own.id},a=>a.voiceRoom===room,socket);
+    own.voiceRoom=null; socket.serializeAttachment(own);
+  }
+
+  async webSocketClose(socket) {
+    const own=this.attachment(socket);
+    this.leaveVoice(socket,own);
+    for(const [id,call] of this.calls) {
+      if(call.callerSocketId===own.id||call.calleeSocketId===own.id) {
+        const peerId=call.callerSocketId===own.id?call.calleeSocketId:call.callerSocketId;
+        const peer=this.peers().find(p=>this.attachment(p).id===peerId);
+        if(peer)this.send(peer,"call:ended",{callId:id});
+        this.calls.delete(id);
+      }
+    }
+  }
+
+  async webSocketError(socket) { try { socket.close(1011,"Realtime error"); } catch {} }
 }
