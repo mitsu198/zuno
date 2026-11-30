@@ -30,6 +30,14 @@ async function authenticate(request, env) {
   } catch { return null; }
 }
 
+async function signMeteredToken(payload, secret, keyId) {
+  const header = toBase64Url(new TextEncoder().encode(JSON.stringify({ alg: "HS256", typ: "JWT", kid: keyId })));
+  const body = toBase64Url(new TextEncoder().encode(JSON.stringify(payload)));
+  const data = header + "." + body;
+  const signature = await crypto.subtle.sign("HMAC", await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]),new TextEncoder().encode(data));
+  return data + "." + toBase64Url(signature);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -332,6 +340,25 @@ export default {
       if (!member) return Response.json({ error: "Нет доступа" }, { status: 403 });
       const room = await env.DB.prepare("INSERT INTO voice_rooms(community_id,name,created_by) VALUES(?,?,?) RETURNING id,name").bind(communityId,name,user.id).first();
       return Response.json({ room }, { status: 201 });
+    }
+
+    const voiceTokenMatch = url.pathname.match(/^\/api\/voice\/token\/(\d+)$/);
+    if (voiceTokenMatch && request.method === "GET") {
+      const keyId = env.METERED_KEY_ID;
+      const secret = env.METERED_SECRET;
+      if (!keyId || !secret) return Response.json({ error: "Metered не настроен на сервере" }, { status: 503 });
+      const roomId = Number(voiceTokenMatch[1]);
+      const room = await env.DB.prepare("SELECT r.id FROM voice_rooms r JOIN memberships m ON m.community_id=r.community_id WHERE r.id=? AND m.user_id=?").bind(roomId,user.id).first();
+      if (!room) return Response.json({ error: "Нет доступа к голосовой комнате" }, { status: 403 });
+      const channel = "zuno-voice-room-" + String(room.id);
+      const token = await signMeteredToken({
+        sub: String(user.id),
+        channels: [channel],
+        permissions: ["publish","subscribe","presence","send"],
+        peerMetadata: { username: user.username, avatarUrl: user.avatar || null },
+        exp: Math.floor(Date.now()/1000) + 3600
+      }, secret, keyId);
+      return Response.json({ token, channel });
     }
 
     if (url.pathname.startsWith("/realtime/")) {
