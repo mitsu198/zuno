@@ -470,7 +470,14 @@ class ZunoRealtimeRoom {
       const channelId = Number(data.channelId ?? data);
       const access = await this.env.DB.prepare("SELECT 1 AS ok FROM channels c JOIN memberships m ON m.community_id=c.community_id WHERE c.id=? AND m.user_id=?").bind(channelId,own.userId).first();
       if (!access) return this.send(socket,"realtime:error",{message:"Нет доступа к каналу"});
-      own.channels = [...new Set([...(own.channels || []),String(channelId)])];
+      own.channels = [String(channelId)];
+      socket.serializeAttachment(own);
+      return;
+    }
+
+    if (event === "channel:leave") {
+      const channelId = String(data.channelId ?? data);
+      own.channels = (own.channels || []).filter(id => id !== channelId);
       socket.serializeAttachment(own);
       return;
     }
