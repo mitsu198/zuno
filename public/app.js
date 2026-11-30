@@ -44,7 +44,8 @@ async function bootChat(){
     if(state.communities.length)await selectCommunity(state.communities[0]);else showWelcome();
     if(state.socket)state.socket.disconnect();
     state.socket=io({auth:{token:state.token}});
-    state.socket.on("message:new",m=>{if(!state.dmUser&&state.channel&&String(m.channel_id)===String(state.channel.id))appendMessage(m)});\n    state.socket.on("dm:new",m=>{if(state.dmUser&&String(m.sender_id)===String(state.dmUser.id))appendMessage(m)});
+    state.socket.on("message:new",m=>{if(!state.dmUser&&state.channel&&String(m.channel_id)===String(state.channel.id))appendMessage(m)});
+    state.socket.on("dm:new",m=>{if(state.dmUser&&String(m.sender_id)===String(state.dmUser.id))appendMessage(m)});
   }catch(e){toast(e.message)}
 }
 function showWelcome(){
@@ -135,7 +136,8 @@ $("#sendFriendRequest").onclick=async()=>{
   try{const d=await api("/api/friends/request",{method:"POST",body:JSON.stringify({username})});$("#friendUsername").value="";$("#friendNotice").textContent=d.message||"Готово";await showFriends()}
   catch(e){$("#friendNotice").textContent=e.message}
 };
-\nfunction openModal(mode){
+
+function openModal(mode){
   const join=mode==="join";$("#modal").classList.remove("hidden");
   $("#modalEyebrow").textContent=join?"ПРИСОЕДИНИТЬСЯ":"НОВОЕ ПРОСТРАНСТВО";
   $("#modalTitle").textContent=join?"Войти по приглашению":"Создать сообщество";
