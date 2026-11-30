@@ -84,6 +84,8 @@ async function bootChat(){
       }
     });
     state.socket.on("dm:new",m=>{if(state.dmUser&&String(m.sender_id)===String(state.dmUser.id))appendMessage(m)});
+    state.socket.on("friend:request",m=>{toast(m.username+" отправил заявку в друзья");if(state.friendsMode)showFriends()});
+    state.socket.on("friend:accepted",m=>{toast(m.username+" теперь у тебя в друзьях");if(state.friendsMode)showFriends()});
     state.socket.on("call:incoming",onIncomingCall);
     state.socket.on("call:ringing",({callId})=>{if(state.call)state.call.callId=callId});
     state.socket.on("call:accepted",onCallAccepted);
