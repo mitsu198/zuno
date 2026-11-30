@@ -74,7 +74,7 @@ $("#imageUploadInput").onchange=async()=>{
 function showImageLightbox(src){
   const overlay=$("#imageLightbox"),img=$("#lightboxImage");img.src=src;overlay.classList.remove("hidden");
 }
-$("#imageLightbox").onclick=()=>$("#imageLightbox").classList.add("hidden");
+$("#imageLightbox").onclick=()=>$("#imageLightbox").classList.add("hidden");$("#lightboxImage").onclick=e=>e.stopPropagation();
 function showAuth(){$("#authView").classList.remove("hidden");$("#chatView").classList.add("hidden")}
 function showChat(){
   $("#authView").classList.add("hidden");$("#chatView").classList.remove("hidden");
