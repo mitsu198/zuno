@@ -164,3 +164,16 @@ button:focus-visible,input:focus-visible{outline:2px solid #a89cff;outline-offse
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
+
+.message{position:relative;padding-right:92px}
+.message-actions{position:absolute;right:9px;top:3px;display:flex;gap:3px;opacity:0;transform:translateY(3px);transition:opacity .16s ease,transform .16s ease}
+.message:hover .message-actions,.message:focus-within .message-actions{opacity:1;transform:translateY(0)}
+.message-actions button{width:27px;height:27px;border:1px solid #ffffff12;border-radius:8px;background:#22283a;color:#aeb5c9;cursor:pointer}
+.message-actions button:hover{background:#39335f;color:#d9d2ff;border-color:#8877ff55}
+.message-reactions{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.reaction-chip{border:1px solid #ffffff16;border-radius:8px;background:#ffffff08;color:#c7cce0;padding:3px 8px;font-size:11px;cursor:pointer}
+.reaction-chip:hover{background:#8877ff20;border-color:#8877ff66}
+.reaction-chip.reacted{background:#8877ff26;border-color:#a99aff88;color:#d8d1ff}
+.message-edited{color:#777f96;font-size:9px;font-weight:500}
+@media(max-width:680px){.message{padding-right:4px}.message-actions{position:static;opacity:1;transform:none;margin:5px 0 0 45px}.message-actions button{width:30px;height:29px}}
+@media(hover:none){.message-actions{opacity:1;transform:none}}
