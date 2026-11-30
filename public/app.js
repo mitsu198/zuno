@@ -1,5 +1,5 @@
 const $ = s => document.querySelector(s);
-const state = { token: localStorage.getItem("zuno_token"), user: null, communities: [], community: null, channels: [], channel: null, socket: null, mode: "login" };
+const state = { token: localStorage.getItem("zuno_token"), user: null, communities: [], community: null, channels: [], channel: null, dmUser: null, friendsMode: false, socket: null, mode: "login" };
 const api = async (url, options={}) => {
   const res = await fetch(url,{...options,headers:{"Content-Type":"application/json",...(state.token?{Authorization:"Bearer "+state.token}:{}),...(options.headers||{})}});
   const data = await res.json().catch(()=>({}));
@@ -43,7 +43,7 @@ async function bootChat(){
     if(state.communities.length)await selectCommunity(state.communities[0]);else showWelcome();
     if(state.socket)state.socket.disconnect();
     state.socket=io({auth:{token:state.token}});
-    state.socket.on("message:new",m=>{if(state.channel&&String(m.channel_id)===String(state.channel.id))appendMessage(m)});
+    state.socket.on("message:new",m=>{if(!state.dmUser&&state.channel&&String(m.channel_id)===String(state.channel.id))appendMessage(m)});\n    state.socket.on("dm:new",m=>{if(state.dmUser&&String(m.sender_id)===String(state.dmUser.id))appendMessage(m)});
   }catch(e){toast(e.message)}
 }
 function showWelcome(){
@@ -90,7 +90,47 @@ $("#messageForm").onsubmit=async e=>{
   try{const d=await api("/api/channels/"+state.channel.id+"/messages",{method:"POST",body:JSON.stringify({content})});appendMessage(d.message)}
   catch(err){toast(err.message)}
 };
-function openModal(mode){
+
+async function showFriends(){
+  state.friendsMode=true;state.dmUser=null;state.channel=null;
+  $("#welcome").classList.add("hidden");$("#messageList").classList.add("hidden");$("#messageForm").classList.add("hidden");
+  $("#friendsView").classList.remove("hidden");$("#channelTitle").textContent="Друзья";
+  $("#friendNotice").textContent="";
+  try{
+    const d=await api("/api/friends");
+    $("#friendsList").innerHTML="";$("#incomingList").innerHTML="";
+    if(!d.friends.length)$("#friendsList").innerHTML='<p class="empty-friends">Пока здесь пусто. Добавь друга по никнейму.</p>';
+    d.friends.forEach(f=>{
+      const row=document.createElement("button");row.className="friend-row";
+      const av=document.createElement("span");av.className="user-avatar";av.textContent=initials(f.username);
+      const info=document.createElement("span");info.className="friend-info";const name=document.createElement("b");name.textContent=f.username;const status=document.createElement("small");status.textContent=f.status==="online"?"В сети":"Не в сети";info.append(name,status);
+      const dm=document.createElement("span");dm.className="friend-dm";dm.textContent="Написать ↗";row.append(av,info,dm);row.onclick=()=>openDm(f);$("#friendsList").append(row);
+    });
+    if(!d.incoming.length)$("#incomingList").innerHTML='<p class="empty-friends">Нет новых заявок.</p>';
+    d.incoming.forEach(f=>{
+      const row=document.createElement("div");row.className="friend-row";
+      const info=document.createElement("span");info.className="friend-info";const name=document.createElement("b");name.textContent=f.username;const small=document.createElement("small");small.textContent="Хочет добавить тебя";info.append(name,small);
+      const accept=document.createElement("button");accept.className="primary friend-accept";accept.textContent="Принять";accept.onclick=async()=>{try{await api("/api/friends/"+f.id+"/accept",{method:"POST"});await showFriends()}catch(e){toast(e.message)}};
+      row.append(info,accept);$("#incomingList").append(row);
+    });
+  }catch(e){toast(e.message)}
+}
+async function openDm(friend){
+  state.dmUser=friend;state.channel=null;state.friendsMode=false;
+  $("#friendsView").classList.add("hidden");$("#welcome").classList.add("hidden");
+  $("#messageList").classList.remove("hidden");$("#messageForm").classList.remove("hidden");
+  $("#channelTitle").textContent=friend.username;$("#messageInput").placeholder="Написать "+friend.username+"...";
+  $("#messageList").innerHTML="";
+  try{const d=await api("/api/dms/"+friend.id);d.messages.forEach(m=>appendMessage({...m,user:{username:m.username}}))}
+  catch(e){toast(e.message)}
+}
+$("#friendsButton").onclick=showFriends;
+$("#sendFriendRequest").onclick=async()=>{
+  const username=$("#friendUsername").value.trim();if(!username)return;
+  try{const d=await api("/api/friends/request",{method:"POST",body:JSON.stringify({username})});$("#friendUsername").value="";$("#friendNotice").textContent=d.message||"Готово";await showFriends()}
+  catch(e){$("#friendNotice").textContent=e.message}
+};
+\nfunction openModal(mode){
   const join=mode==="join";$("#modal").classList.remove("hidden");
   $("#modalEyebrow").textContent=join?"ПРИСОЕДИНИТЬСЯ":"НОВОЕ ПРОСТРАНСТВО";
   $("#modalTitle").textContent=join?"Войти по приглашению":"Создать сообщество";
