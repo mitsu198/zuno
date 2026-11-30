@@ -248,6 +248,8 @@ export default {
       if (!content || content.length > 2000) return Response.json({ error: "Сообщение должно быть от 1 до 2000 символов" }, { status: 400 });
       const message = await env.DB.prepare("INSERT INTO dm_messages(sender_id,recipient_id,content) VALUES(?,?,?) RETURNING id,content,created_at,sender_id").bind(user.id,otherId,content).first();
       message.username = user.username;
+      message.sender_id = user.id;
+      await publishRealtime(env,"dm:new",message,{userId:String(otherId)});
       return Response.json({ message }, { status: 201 });
     }
 
