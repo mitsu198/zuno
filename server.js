@@ -6,19 +6,27 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const { Pool } = require("pg");
 const { Server } = require("socket.io");
-const cors = require("cors");
 
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: true, credentials: true } });
+const io = new Server(server);
 const PORT = process.env.PORT || 3000;
+if (process.env.NODE_ENV === "production" && (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32 || process.env.JWT_SECRET === "dev-only-change-this-secret")) {
+  throw new Error("JWT_SECRET must be a unique secret of at least 32 characters in production");
+}
 const JWT_SECRET = process.env.JWT_SECRET || "dev-only-change-this-secret";
 const pool = process.env.DATABASE_URL ? new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: process.env.DATABASE_URL.includes("localhost") ? false : { rejectUnauthorized: false }
 }) : null;
 
-app.use(cors());
+app.disable("x-powered-by");
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(self), microphone=(self), display-capture=(self)");
+  next();
+});
 app.use(express.json({ limit: "1mb" }));
 app.use(express.static(path.join(__dirname, "public")));
 
@@ -137,7 +145,19 @@ async function sendVerificationEmail(email, code) {
     throw new Error("EMAIL_SEND_FAILED");
   }
 }
-app.post("/api/auth/register", async (req, res) => {
+const authAttempts = new Map();
+function authRateLimit(req, res, next) {
+  const now = Date.now();
+  const key = req.ip + ":" + req.path;
+  const current = authAttempts.get(key);
+  if (!current || current.resetAt <= now) { authAttempts.set(key, { count: 1, resetAt: now + 15 * 60 * 1000 }); return next(); }
+  if (current.count >= 30) { res.setHeader("Retry-After", String(Math.ceil((current.resetAt - now) / 1000))); return res.status(429).json({ error: "Слишком много попыток. Попробуй позже." }); }
+  current.count += 1;
+  next();
+}
+setInterval(() => { const now = Date.now(); for (const [key, value] of authAttempts) if (value.resetAt <= now) authAttempts.delete(key); }, 5 * 60 * 1000).unref();
+
+app.post("/api/auth/register", authRateLimit, async (req, res) => {
   try {
     const username = String(req.body.username || "").trim();
     const password = String(req.body.password || "");
@@ -152,7 +172,7 @@ app.post("/api/auth/register", async (req, res) => {
     res.status(503).json({ error: e.message === "DATABASE_NOT_CONFIGURED" ? "База данных ещё не подключена" : "Не удалось создать аккаунт" });
   }
 });
-app.post("/api/auth/login", async (req, res) => {
+app.post("/api/auth/login", authRateLimit, async (req, res) => {
   try {
     const username = String(req.body.username || req.body.login || "").trim().toLowerCase();
     const password = String(req.body.password || "");
