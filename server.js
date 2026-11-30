@@ -45,6 +45,11 @@ async function initDb() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS bio VARCHAR(190) NOT NULL DEFAULT '';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS custom_status VARCHAR(64) NOT NULL DEFAULT '';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS banner TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS preferences JSONB NOT NULL DEFAULT '{}'::jsonb;
+
     ALTER TABLE users ALTER COLUMN email DROP NOT NULL;
     CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_unique ON users (lower(username));
     CREATE TABLE IF NOT EXISTS pending_email_verifications (
@@ -198,6 +203,46 @@ app.post("/api/auth/login", authRateLimit, async (req, res) => {
 app.get("/api/me", auth, async (req, res) => {
   try { const r = await query("SELECT id,username,avatar,status FROM users WHERE id=$1", [req.user.id]); if (!r.rows[0]) return res.status(404).json({error:"Аккаунт не найден"}); res.json({user:safeUser(r.rows[0])}); }
   catch { res.status(503).json({error:"База данных недоступна"}); }
+});
+app.get("/api/users/:id", auth, async (req,res) => {
+  try {
+    const r=await query("SELECT id,username,avatar,banner,bio,custom_status,status,created_at FROM users WHERE id=$1",[req.params.id]);
+    if(!r.rowCount)return res.status(404).json({error:"Пользователь не найден"});
+    res.json({profile:r.rows[0]});
+  }catch{res.status(503).json({error:"Не удалось загрузить профиль"});}
+});
+app.patch("/api/me/profile", auth, async (req,res) => {
+  const bio=String(req.body.bio??"").trim();
+  const customStatus=String(req.body.custom_status??"").trim();
+  const status=String(req.body.status??"online");
+  if(bio.length>190||customStatus.length>64)return res.status(400).json({error:"Описание до 190, статус до 64 символов"});
+  if(!["online","idle","dnd","invisible"].includes(status))return res.status(400).json({error:"Некорректный статус"});
+  try{
+    const r=await query("UPDATE users SET bio=$1,custom_status=$2,status=$3 WHERE id=$4 RETURNING id,username,avatar,bio,custom_status,status,banner",[bio,customStatus,status,req.user.id]);
+    if(!r.rowCount)return res.status(404).json({error:"Аккаунт не найден"});
+    res.json({user:r.rows[0]});
+  }catch{res.status(503).json({error:"Не удалось сохранить профиль"});}
+});
+app.patch("/api/me/preferences", auth, async (req,res) => {
+  const allowed={theme:["dark","light"],compact:["true","false"],sounds:["true","false"]};
+  const key=String(req.body.key||""),value=String(req.body.value);
+  if(!allowed[key]||!allowed[key].includes(value))return res.status(400).json({error:"Неизвестная настройка"});
+  try{
+    const r=await query("UPDATE users SET preferences=jsonb_set(preferences,ARRAY[$1],to_jsonb($2::text),true) WHERE id=$3 RETURNING preferences",[key,value,req.user.id]);
+    res.json({preferences:r.rows[0]?.preferences||{}});
+  }catch{res.status(503).json({error:"Не удалось сохранить настройку"});}
+});
+app.get("/api/search", auth, async (req,res) => {
+  const q=String(req.query.q||"").trim().slice(0,80);
+  if(q.length<2)return res.status(400).json({error:"Введи минимум 2 символа"});
+  try{
+    const pattern="%"+q.replace(/[\\%_]/g,"\\app.get("/api/communities", auth, async (req,res) => {")+"%";
+    const [messages,users]=await Promise.all([
+      query("SELECT m.id,m.content,m.created_at,c.id AS channel_id,c.name AS channel_name,u.username FROM messages m JOIN channels c ON c.id=m.channel_id JOIN memberships mb ON mb.community_id=c.community_id AND mb.user_id=$1 JOIN users u ON u.id=m.user_id WHERE m.content ILIKE $2 ESCAPE '\\\\' ORDER BY m.created_at DESC LIMIT 25",[req.user.id,pattern]),
+      query("SELECT id,username,avatar,status FROM users WHERE id<>$1 AND lower(username) LIKE lower($2) ORDER BY username LIMIT 10",[req.user.id,"%"+q+"%"])
+    ]);
+    res.json({messages:messages.rows,users:users.rows});
+  }catch{res.status(503).json({error:"Поиск временно недоступен"});}
 });
 app.get("/api/communities", auth, async (req,res) => {
   try {
