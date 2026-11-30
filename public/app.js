@@ -120,7 +120,6 @@ async function loadVoiceRooms(){
       b.querySelector(".room-name").textContent=room.name;
       b.querySelector(".room-count").textContent=state.voiceRoom?.id===String(room.id)?String(state.voiceMembers.length+1):"";
       b.onclick=()=>joinVoiceRoom(room);list.append(b);
-      if(state.voiceRoom?.id===String(room.id))renderVoiceMembers();
     });
   }catch(e){console.warn("Voice rooms:",e.message)}
 }
