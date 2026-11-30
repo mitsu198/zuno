@@ -67,7 +67,7 @@ async function selectCommunity(c){
   if(state.channels.length)await selectChannel(state.channels[0]);else showWelcome();
 }
 async function selectChannel(ch){
-  state.channel=ch;$("#welcome").classList.add("hidden");$("#messageList").classList.remove("hidden");$("#messageForm").classList.remove("hidden");
+  state.dmUser=null;state.friendsMode=false;state.channel=ch;$("#friendsView").classList.add("hidden");$("#welcome").classList.add("hidden");$("#messageList").classList.remove("hidden");$("#messageForm").classList.remove("hidden");
   $("#channelTitle").textContent=ch.name;$("#messageInput").placeholder="Написать в #"+ch.name+"...";
   [...$("#channelList").children].forEach((el,i)=>el.classList.toggle("active",state.channels[i]?.id===ch.id));
   if(state.socket)state.socket.emit("channel:join",ch.id);
