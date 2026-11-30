@@ -334,6 +334,7 @@ $("#voiceMute").onclick=()=>{const t=state.voiceStream?.getAudioTracks()[0];if(!
 
 async function showFriends(){
   $("#startAudioCall").classList.add("hidden");$("#startVideoCall").classList.add("hidden");
+  if(state.socket&&state.channel)state.socket.emit("channel:leave",state.channel.id);
   closeMobileSidebar();state.friendsMode=true;state.dmUser=null;state.channel=null;
   $("#welcome").classList.add("hidden");$("#messageList").classList.add("hidden");$("#messageForm").classList.add("hidden");
   $("#friendsView").classList.remove("hidden");$("#channelTitle").textContent="Друзья";
@@ -358,6 +359,7 @@ async function showFriends(){
   }catch(e){toast(e.message)}
 }
 async function openDm(friend){
+  if(state.socket&&state.channel)state.socket.emit("channel:leave",state.channel.id);
   state.dmUser=friend;state.channel=null;state.friendsMode=false;
   $("#startAudioCall").classList.remove("hidden");$("#startVideoCall").classList.remove("hidden");
   $("#friendsView").classList.add("hidden");$("#welcome").classList.add("hidden");
