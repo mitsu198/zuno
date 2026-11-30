@@ -25,14 +25,6 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - name: Configure Cloudinary credentials
-        if: ${{ secrets.CLOUDINARY_URL != '' }}
-        shell: bash
-        run: printf '%s' "$CLOUDINARY_URL" | npx wrangler secret put CLOUDINARY_URL --name zuno-preview --config wrangler.preview.jsonc
-        env:
-          CLOUDINARY_URL: ${{ secrets.CLOUDINARY_URL }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Configure optional Metered voice credentials
         shell: bash
         run: |
