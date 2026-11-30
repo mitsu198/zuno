@@ -306,7 +306,7 @@ app.delete("/api/channels/:channelId/messages/:messageId", auth, async (req,res)
 });
 app.post("/api/channels/:channelId/messages/:messageId/reactions", auth, async (req,res) => {
   const emoji=String(req.body.emoji||"").trim();
-  if(!emoji||Array.from(emoji).length>8||/[\\u0000-\\u001f]/u.test(emoji))return res.status(400).json({error:"Некорректная реакция"});
+  if(!emoji||Array.from(emoji).length>8||/[\u0000-\u001f]/u.test(emoji))return res.status(400).json({error:"Некорректная реакция"});
   try{
     const access=await query("SELECT 1 FROM messages m JOIN channels c ON c.id=m.channel_id JOIN memberships mb ON mb.community_id=c.community_id WHERE m.id=$1 AND m.channel_id=$2 AND mb.user_id=$3",[req.params.messageId,req.params.channelId,req.user.id]);
     if(!access.rowCount)return res.status(404).json({error:"Сообщение не найдено"});
