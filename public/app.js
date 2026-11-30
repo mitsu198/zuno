@@ -1,5 +1,5 @@
 const $ = s => document.querySelector(s);
-const state = { token: localStorage.getItem("zuno_token"), user: null, communities: [], community: null, channels: [], channel: null, dmUser: null, friendsMode: false, socket: null, call: null, mode: "login", voiceRoom: null, voiceStream: null, voicePeers: new Map(), voiceScreenStream: null, voiceScreenSenders: new Map(), voiceMembers: [], voiceAudioContext: null, voiceMeters: new Map(), voiceMeterFrame: null, preferences: {} };
+const state = { token: localStorage.getItem("zuno_token"), user: null, communities: [], community: null, channels: [], channel: null, dmUser: null, friendsMode: false, socket: null, call: null, mode: "login", voiceRoom: null, voiceStream: null, voicePeers: new Map(), voiceScreenStream: null, voiceScreenSenders: new Map(), voiceMembers: [], voiceAudioContext: null, voiceMeters: new Map(), voiceMeterFrame: null, preferences: {}, replyTo: null };
 const api = async (url, options={}) => {
   const res = await fetch(url,{...options,headers:{"Content-Type":"application/json",...(state.token?{Authorization:"Bearer "+state.token}:{}),...(options.headers||{})}});
   const data = await res.json().catch(()=>({}));
@@ -95,7 +95,7 @@ async function selectCommunity(c){
 }
 async function selectChannel(ch){
   $("#startAudioCall").classList.add("hidden");$("#startVideoCall").classList.add("hidden");
-  closeMobileSidebar();state.dmUser=null;state.friendsMode=false;state.channel=ch;$("#friendsView").classList.add("hidden");$("#welcome").classList.add("hidden");$("#messageList").classList.remove("hidden");$("#messageForm").classList.remove("hidden");
+  closeMobileSidebar();state.dmUser=null;state.friendsMode=false;state.channel=ch;state.replyTo=null;$("#friendsView").classList.add("hidden");$("#welcome").classList.add("hidden");$("#messageList").classList.remove("hidden");$("#messageForm").classList.remove("hidden");
   $("#channelTitle").textContent=ch.name;$("#messageInput").placeholder="Написать в #"+ch.name+"...";
   [...$("#channelList").children].forEach((el,i)=>el.classList.toggle("active",state.channels[i]?.id===ch.id));
   if(state.socket)state.socket.emit("channel:join",ch.id);
@@ -140,11 +140,13 @@ function appendMessage(m){
   const time=document.createElement("time");time.textContent=new Date(m.created_at||Date.now()).toLocaleString("ru-RU",{hour:"2-digit",minute:"2-digit"});
   meta.append(name,time);
   if(m.edited_at){const edited=document.createElement("small");edited.className="message-edited";edited.textContent="изменено";meta.append(edited)}
+  if(m.reply_to&&m.reply_content){const quote=document.createElement("div");quote.className="message-reply-preview";quote.textContent="↪ "+(m.reply_username||"Ответ")+" · "+m.reply_content;body.append(quote)}
   const p=document.createElement("p");p.textContent=m.content;body.append(meta,p);
   el.append(avatar,body);
   const own=String(m.user_id??m.sender_id)===String(state.user?.id);
   if(!state.dmUser){
     const actions=document.createElement("div");actions.className="message-actions";
+    const reply=document.createElement("button");reply.type="button";reply.textContent="↩";reply.title="Ответить";reply.onclick=()=>{state.replyTo={id:m.id,username:m.user?.username||m.username||"Участник",content:m.content};$("#messageInput").placeholder="Ответ "+state.replyTo.username+"…";$("#messageInput").focus()};actions.append(reply);
     const react=document.createElement("button");react.type="button";react.textContent="☺";react.title="Добавить реакцию";react.onclick=()=>toggleReaction(m.id,"👍");actions.append(react);
     if(own||["owner","admin","moderator"].includes(state.community?.role)){
       const edit=document.createElement("button");edit.type="button";edit.textContent="✎";edit.title="Изменить сообщение";edit.onclick=()=>editMessage(m.id,m.content);actions.append(edit);
@@ -167,7 +169,8 @@ $("#messageForm").onsubmit=async e=>{
   e.preventDefault();const content=$("#messageInput").value.trim();if(!content||(!state.channel&&!state.dmUser))return;$("#messageInput").value="";
   try{
     const url=state.dmUser?"/api/dms/"+state.dmUser.id:"/api/channels/"+state.channel.id+"/messages";
-    const d=await api(url,{method:"POST",body:JSON.stringify({content})});appendMessage(d.message);
+    const payload={content};if(state.channel&&state.replyTo)payload.reply_to=state.replyTo.id;
+    const d=await api(url,{method:"POST",body:JSON.stringify(payload)});appendMessage(d.message);state.replyTo=null;$("#messageInput").placeholder=state.dmUser?"Написать "+state.dmUser.username+"...":"Написать в #"+(state.channel?.name||"общий")+"...";
   }catch(err){toast(err.message)}
 };
 
