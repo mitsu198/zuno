@@ -59,7 +59,7 @@ function renderCommunities(){
   });
 }
 async function selectCommunity(c){
-  state.community=c;state.channel=null;$("#communityName").textContent=c.name;renderCommunities();
+  closeMobileSidebar();state.community=c;state.channel=null;$("#communityName").textContent=c.name;renderCommunities();
   const d=await api("/api/communities/"+c.id+"/channels");state.channels=d.channels;$("#channelList").innerHTML="";
   state.channels.forEach(ch=>{
     const b=document.createElement("button");b.className="channel-item";b.innerHTML='<span>#</span><span></span>';
@@ -68,7 +68,7 @@ async function selectCommunity(c){
   if(state.channels.length)await selectChannel(state.channels[0]);else showWelcome();
 }
 async function selectChannel(ch){
-  state.dmUser=null;state.friendsMode=false;state.channel=ch;$("#friendsView").classList.add("hidden");$("#welcome").classList.add("hidden");$("#messageList").classList.remove("hidden");$("#messageForm").classList.remove("hidden");
+  closeMobileSidebar();state.dmUser=null;state.friendsMode=false;state.channel=ch;$("#friendsView").classList.add("hidden");$("#welcome").classList.add("hidden");$("#messageList").classList.remove("hidden");$("#messageForm").classList.remove("hidden");
   $("#channelTitle").textContent=ch.name;$("#messageInput").placeholder="Написать в #"+ch.name+"...";
   [...$("#channelList").children].forEach((el,i)=>el.classList.toggle("active",state.channels[i]?.id===ch.id));
   if(state.socket)state.socket.emit("channel:join",ch.id);
@@ -95,7 +95,7 @@ $("#messageForm").onsubmit=async e=>{
 };
 
 async function showFriends(){
-  state.friendsMode=true;state.dmUser=null;state.channel=null;
+  closeMobileSidebar();state.friendsMode=true;state.dmUser=null;state.channel=null;
   $("#welcome").classList.add("hidden");$("#messageList").classList.add("hidden");$("#messageForm").classList.add("hidden");
   $("#friendsView").classList.remove("hidden");$("#channelTitle").textContent="Друзья";
   $("#friendNotice").textContent="";
