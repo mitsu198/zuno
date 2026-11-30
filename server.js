@@ -87,6 +87,7 @@ async function initDb() {
     );
     CREATE INDEX IF NOT EXISTS messages_channel_created ON messages(channel_id, created_at DESC);
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ;
+    ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to BIGINT REFERENCES messages(id) ON DELETE SET NULL;
     CREATE TABLE IF NOT EXISTS message_reactions (
       id BIGSERIAL PRIMARY KEY,
       message_id BIGINT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
@@ -308,7 +309,7 @@ app.get("/api/channels/:id/messages", auth, async (req,res) => {
   try {
     const access = await query("SELECT 1 FROM memberships m JOIN channels c ON c.community_id=m.community_id WHERE m.user_id=$1 AND c.id=$2",[req.user.id,req.params.id]);
     if (!access.rowCount) return res.status(403).json({error:"Нет доступа"});
-    const r = await query("SELECT m.id,m.content,m.created_at,m.edited_at,u.id AS user_id,u.username,u.avatar FROM messages m JOIN users u ON u.id=m.user_id WHERE m.channel_id=$1 ORDER BY m.created_at DESC LIMIT 60",[req.params.id]);
+    const r = await query("SELECT m.id,m.content,m.created_at,m.edited_at,m.reply_to,u.id AS user_id,u.username,u.avatar,ru.username AS reply_username,rm.content AS reply_content FROM messages m JOIN users u ON u.id=m.user_id LEFT JOIN messages rm ON rm.id=m.reply_to LEFT JOIN users ru ON ru.id=rm.user_id WHERE m.channel_id=$1 ORDER BY m.created_at DESC LIMIT 60",[req.params.id]);
     const messages=r.rows.reverse();
     const ids=messages.map(m=>m.id);
     if(ids.length){
@@ -320,11 +321,13 @@ app.get("/api/channels/:id/messages", auth, async (req,res) => {
 });
 app.post("/api/channels/:id/messages", auth, async (req,res) => {
   const content = String(req.body.content || "").trim();
+  const replyTo=req.body.reply_to?String(req.body.reply_to):null;
   if (!content || content.length > 2000) return res.status(400).json({error:"Сообщение должно быть от 1 до 2000 символов"});
   try {
     const access = await query("SELECT c.community_id FROM channels c JOIN memberships m ON m.community_id=c.community_id WHERE c.id=$1 AND m.user_id=$2",[req.params.id,req.user.id]);
     if (!access.rowCount) return res.status(403).json({error:"Нет доступа"});
-    const r = await query("INSERT INTO messages(channel_id,user_id,content) VALUES($1,$2,$3) RETURNING id,channel_id,content,created_at",[req.params.id,req.user.id,content]);
+    if(replyTo){const parent=await query("SELECT id FROM messages WHERE id=$1 AND channel_id=$2",[replyTo,req.params.id]);if(!parent.rowCount)return res.status(400).json({error:"Сообщение для ответа не найдено"})}
+    const r = await query("INSERT INTO messages(channel_id,user_id,content,reply_to) VALUES($1,$2,$3,$4) RETURNING id,channel_id,content,created_at,reply_to",[req.params.id,req.user.id,content,replyTo]);
     const msg = {...r.rows[0],user:{id:req.user.id,username:req.user.username}};
     io.to("channel:"+req.params.id).emit("message:new",msg);
     res.status(201).json({message:msg});
