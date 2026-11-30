@@ -37,6 +37,7 @@ $("#authForm").onsubmit=async e=>{
     state.token=data.token;state.user=data.user;localStorage.setItem("zuno_token",state.token);await bootChat();
   }catch(err){$("#authError").textContent=err.message}
 };
+setMode("login");
 async function bootChat(){
   showChat();
   try{
