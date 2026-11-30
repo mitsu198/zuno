@@ -46,6 +46,20 @@ async function bootChat(){
     if(state.socket)state.socket.disconnect();
     state.socket=io({auth:{token:state.token}});
     state.socket.on("message:new",m=>{if(!state.dmUser&&state.channel&&String(m.channel_id)===String(state.channel.id))appendMessage(m)});
+    state.socket.on("message:updated",m=>{
+      if(!state.dmUser&&state.channel&&String(m.channel_id)===String(state.channel.id)){
+        const el=$('#messageList').querySelector('[data-id="'+m.id+'"]');
+        if(el){const p=el.querySelector('.message-body p');if(p)p.textContent=m.content;let edited=el.querySelector('.message-edited');if(!edited){edited=document.createElement('small');edited.className='message-edited';el.querySelector('.message-meta').append(edited)}edited.textContent='изменено'}
+      }
+    });
+    state.socket.on("message:deleted",m=>{
+      if(!state.dmUser&&state.channel&&String(m.channel_id)===String(state.channel.id))$('#messageList').querySelector('[data-id="'+m.id+'"]')?.remove();
+    });
+    state.socket.on("message:reactions",m=>{
+      if(!state.dmUser&&state.channel&&String(m.channel_id)===String(state.channel.id)){
+        const el=$('#messageList').querySelector('[data-id="'+m.id+'"]');if(el)renderMessageReactions(el,m.reactions||[]);
+      }
+    });
     state.socket.on("dm:new",m=>{if(state.dmUser&&String(m.sender_id)===String(state.dmUser.id))appendMessage(m)});
     state.socket.on("call:incoming",onIncomingCall);
     state.socket.on("call:ringing",({callId})=>{if(state.call)state.call.callId=callId});
@@ -86,6 +100,34 @@ async function selectChannel(ch){
   const d=await api("/api/channels/"+ch.id+"/messages");$("#messageList").innerHTML="";d.messages.forEach(appendMessage);
   $("#messageList").scrollTop=$("#messageList").scrollHeight;
 }
+function renderMessageReactions(el,reactions=[]){
+  let row=el.querySelector(".message-reactions");
+  if(!row){row=document.createElement("div");row.className="message-reactions";el.querySelector(".message-body").append(row)}
+  row.innerHTML="";
+  reactions.forEach(r=>{
+    const b=document.createElement("button");b.type="button";b.className="reaction-chip"+(r.reacted?" reacted":"");
+    b.textContent=r.emoji+" "+r.count;b.title="Поставить или убрать реакцию";
+    b.onclick=()=>toggleReaction(el.dataset.id,r.emoji);row.append(b);
+  });
+}
+async function toggleReaction(messageId,emoji){
+  if(!state.channel||state.dmUser)return;
+  try{
+    const d=await api("/api/channels/"+state.channel.id+"/messages/"+messageId+"/reactions",{method:"POST",body:JSON.stringify({emoji})});
+    const el=$("#messageList").querySelector('[data-id="'+messageId+'"]');if(el)renderMessageReactions(el,d.reactions);
+  }catch(e){toast(e.message)}
+}
+async function editMessage(messageId,current){
+  const content=prompt("Измени сообщение:",current);
+  if(content===null||content.trim()===current)return;
+  try{await api("/api/channels/"+state.channel.id+"/messages/"+messageId,{method:"PATCH",body:JSON.stringify({content})})}
+  catch(e){toast(e.message)}
+}
+async function deleteMessage(messageId){
+  if(!confirm("Удалить это сообщение?"))return;
+  try{await api("/api/channels/"+state.channel.id+"/messages/"+messageId,{method:"DELETE"})}
+  catch(e){toast(e.message)}
+}
 function appendMessage(m){
   if($("#messageList").querySelector('[data-id="'+m.id+'"]'))return;
   const el=document.createElement("article");el.className="message";el.dataset.id=m.id;
@@ -94,7 +136,29 @@ function appendMessage(m){
   const meta=document.createElement("div");meta.className="message-meta";
   const name=document.createElement("b");name.textContent=m.user?.username||m.username||"Участник";
   const time=document.createElement("time");time.textContent=new Date(m.created_at||Date.now()).toLocaleString("ru-RU",{hour:"2-digit",minute:"2-digit"});
-  meta.append(name,time);const p=document.createElement("p");p.textContent=m.content;body.append(meta,p);el.append(avatar,body);
+  meta.append(name,time);
+  if(m.edited_at){const edited=document.createElement("small");edited.className="message-edited";edited.textContent="изменено";meta.append(edited)}
+  const p=document.createElement("p");p.textContent=m.content;body.append(meta,p);
+  el.append(avatar,body);
+  const own=String(m.user_id??m.sender_id)===String(state.user?.id);
+  if(!state.dmUser){
+    const actions=document.createElement("div");actions.className="message-actions";
+    const react=document.createElement("button");react.type="button";react.textContent="☺";react.title="Добавить реакцию";react.onclick=()=>toggleReaction(m.id,"👍");actions.append(react);
+    if(own||["owner","admin","moderator"].includes(state.community?.role)){
+      const edit=document.createElement("button");edit.type="button";edit.textContent="✎";edit.title="Изменить сообщение";edit.onclick=()=>editMessage(m.id,m.content);actions.append(edit);
+      const del=document.createElement("button");del.type="button";del.textContent="⌫";del.title="Удалить сообщение";del.onclick=()=>deleteMessage(m.id);actions.append(del);
+    }
+    el.append(actions);
+    el.addEventListener("contextmenu",e=>{
+      e.preventDefault();
+      const choices=["👍 Реакция"];if(own||["owner","admin","moderator"].includes(state.community?.role))choices.push("Изменить","Удалить");
+      const action=prompt("Действие с сообщением:\n"+choices.map((x,i)=>(i+1)+". "+x).join("\n"));
+      if(action==="1")toggleReaction(m.id,"👍");
+      if(action==="2"&&choices.includes("Изменить"))editMessage(m.id,m.content);
+      if(action==="3"&&choices.includes("Удалить"))deleteMessage(m.id);
+    });
+  }
+  renderMessageReactions(el,m.reactions||[]);
   $("#messageList").append(el);$("#messageList").scrollTop=$("#messageList").scrollHeight;
 }
 $("#messageForm").onsubmit=async e=>{
