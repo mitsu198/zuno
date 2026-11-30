@@ -151,3 +151,9 @@
 .voice-control.muted{background:#d83c45}
 .voice-control.leave{background:#d83c45}
 @media(max-width:600px){.voice-overlay{align-items:end;padding:10px}.voice-panel{width:100%;padding:20px 14px calc(18px + env(safe-area-inset-bottom));border-radius:18px 18px 10px 10px}.voice-participants{grid-template-columns:repeat(auto-fill,minmax(95px,1fr));gap:7px}.voice-participant{min-height:105px;padding:10px 5px}}
+
+
+/* Live voice activity highlight */
+.voice-participant{transition:border-color .12s ease,box-shadow .12s ease,background .12s ease}
+.voice-participant.speaking{border-color:#23e879;box-shadow:0 0 0 2px #23e879,inset 0 0 0 1px #23e87966,0 0 22px #23e87935;background:#263a30}
+.voice-participant.speaking .user-avatar{box-shadow:0 0 0 3px #23e879,0 0 15px #23e87988}
