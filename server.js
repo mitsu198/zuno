@@ -329,6 +329,7 @@ app.post("/api/channels/:id/messages", auth, async (req,res) => {
     if(replyTo){const parent=await query("SELECT id FROM messages WHERE id=$1 AND channel_id=$2",[replyTo,req.params.id]);if(!parent.rowCount)return res.status(400).json({error:"Сообщение для ответа не найдено"})}
     const r = await query("INSERT INTO messages(channel_id,user_id,content,reply_to) VALUES($1,$2,$3,$4) RETURNING id,channel_id,content,created_at,reply_to",[req.params.id,req.user.id,content,replyTo]);
     const msg = {...r.rows[0],user:{id:req.user.id,username:req.user.username}};
+    if(replyTo){const parent=await query("SELECT m.content,u.username FROM messages m JOIN users u ON u.id=m.user_id WHERE m.id=$1",[replyTo]);if(parent.rowCount){msg.reply_content=parent.rows[0].content;msg.reply_username=parent.rows[0].username}}
     io.to("channel:"+req.params.id).emit("message:new",msg);
     res.status(201).json({message:msg});
   } catch { res.status(503).json({error:"Не удалось отправить сообщение"}); }
