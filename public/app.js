@@ -1,3 +1,23 @@
+class ZunoSocket {
+  constructor(token) {
+    this.token=token; this.handlers=new Map(); this.connected=false; this.closed=false; this.ws=null; this.retry=0;
+    this.connect();
+  }
+  on(event,fn){if(!this.handlers.has(event))this.handlers.set(event,[]);this.handlers.get(event).push(fn);return this}
+  emit(event,data={}){if(this.ws?.readyState===WebSocket.OPEN)this.ws.send(JSON.stringify({event,data}));return this}
+  dispatch(event,data){for(const fn of this.handlers.get(event)||[]){try{fn(data)}catch(err){console.error("ZUNO realtime handler",err)}}}
+  connect(){
+    if(this.closed)return;
+    const scheme=location.protocol==="https:"?"wss:":"ws:";
+    this.ws=new WebSocket(scheme+"//"+location.host+"/realtime/global?token="+encodeURIComponent(this.token));
+    this.ws.onopen=()=>{this.connected=true;this.retry=0;};
+    this.ws.onmessage=e=>{let packet;try{packet=JSON.parse(e.data)}catch{return}if(packet.event==="connect")this.dispatch("connect",packet.data);else this.dispatch(packet.event,packet.data)};
+    this.ws.onerror=()=>{if(!this.connected)this.dispatch("connect_error",new Error("Realtime connection failed"))};
+    this.ws.onclose=()=>{const wasConnected=this.connected;this.connected=false;if(wasConnected)this.dispatch("disconnect","transport close");if(!this.closed){this.retry++;setTimeout(()=>this.connect(),Math.min(1000*this.retry,10000))}};
+  }
+  disconnect(){this.closed=true;this.connected=false;this.ws?.close();}
+}
+
 const $ = s => document.querySelector(s);
 const state = { token: localStorage.getItem("zuno_token"), user: null, communities: [], community: null, channels: [], channel: null, dmUser: null, friendsMode: false, socket: null, call: null, mode: "login", voiceRoom: null, voiceStream: null, voicePeers: new Map(), voiceScreenStream: null, voiceScreenSenders: new Map(), voiceMembers: [], voiceAudioContext: null, voiceMeters: new Map(), voiceMeterFrame: null, preferences: {}, replyTo: null };
 const api = async (url, options={}) => {
@@ -45,7 +65,7 @@ async function bootChat(){
     const d=await api("/api/communities");state.communities=d.communities;renderCommunities();
     if(state.communities.length)await selectCommunity(state.communities[0]);else showWelcome();
     if(state.socket)state.socket.disconnect();
-    state.socket=io({auth:{token:state.token}});
+    state.socket=new ZunoSocket(state.token);
     state.socket.on("message:new",m=>{if(!state.dmUser&&state.channel&&String(m.channel_id)===String(state.channel.id))appendMessage(m)});
     state.socket.on("connect_error",()=>toast("Соединение потеряно. Переподключаемся…"));
     state.socket.on("connect",()=>{if(state.channel)state.socket.emit("channel:join",state.channel.id)});
