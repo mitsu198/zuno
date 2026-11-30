@@ -236,6 +236,104 @@ export default {
       return Response.json({ message }, { status: 201 });
     }
 
+    const profileMatch = url.pathname.match(/^\/api\/users\/(\d+)$/);
+    if (profileMatch && request.method === "GET") {
+      const profile = await env.DB.prepare("SELECT id,username,avatar,banner,bio,custom_status,status,created_at FROM users WHERE id=?").bind(Number(profileMatch[1])).first();
+      if (!profile) return Response.json({ error: "Пользователь не найден" }, { status: 404 });
+      return Response.json({ profile });
+    }
+
+    if (url.pathname === "/api/me/profile" && request.method === "PATCH") {
+      const body = await request.json();
+      const bio = String(body.bio ?? "").trim();
+      const customStatus = String(body.custom_status ?? "").trim();
+      const status = String(body.status ?? "online");
+      if (bio.length > 190 || customStatus.length > 64) return Response.json({ error: "Описание до 190, статус до 64 символов" }, { status: 400 });
+      if (!["online","idle","dnd","invisible"].includes(status)) return Response.json({ error: "Некорректный статус" }, { status: 400 });
+      const row = await env.DB.prepare("UPDATE users SET bio=?,custom_status=?,status=? WHERE id=? RETURNING id,username,avatar,bio,custom_status,status,banner").bind(bio,customStatus,status,user.id).first();
+      return Response.json({ user: row });
+    }
+
+    if (url.pathname === "/api/me/preferences" && request.method === "PATCH") {
+      const body = await request.json();
+      const allowed = { theme:["dark","light"], compact:["true","false"], sounds:["true","false"] };
+      const key = String(body.key || ""), value = String(body.value);
+      if (!allowed[key] || !allowed[key].includes(value)) return Response.json({ error: "Неизвестная настройка" }, { status: 400 });
+      const row = await env.DB.prepare("SELECT preferences FROM users WHERE id=?").bind(user.id).first();
+      let preferences = {};
+      try { preferences = JSON.parse(row?.preferences || "{}"); } catch {}
+      preferences[key] = value;
+      await env.DB.prepare("UPDATE users SET preferences=? WHERE id=?").bind(JSON.stringify(preferences),user.id).run();
+      return Response.json({ preferences });
+    }
+
+    if (url.pathname === "/api/search" && request.method === "GET") {
+      const q = String(url.searchParams.get("q") || "").trim().slice(0,80);
+      if (q.length < 2) return Response.json({ error: "Введи минимум 2 символа" }, { status: 400 });
+      const pattern = "%" + q + "%";
+      const [messages,users] = await Promise.all([
+        env.DB.prepare("SELECT m.id,m.content,m.created_at,c.id AS channel_id,c.name AS channel_name,c.community_id,u.username FROM messages m JOIN channels c ON c.id=m.channel_id JOIN memberships mb ON mb.community_id=c.community_id AND mb.user_id=? JOIN users u ON u.id=m.user_id WHERE m.content LIKE ? ORDER BY m.created_at DESC LIMIT 25").bind(user.id,pattern).all(),
+        env.DB.prepare("SELECT id,username,avatar,status FROM users WHERE id<>? AND lower(username) LIKE lower(?) ORDER BY username LIMIT 10").bind(user.id,pattern).all()
+      ]);
+      return Response.json({ messages: messages.results, users: users.results });
+    }
+
+    const editMatch = url.pathname.match(/^\/api\/channels\/(\d+)\/messages\/(\d+)$/);
+    if (editMatch && request.method === "PATCH") {
+      const [channelId,messageId] = editMatch.slice(1).map(Number);
+      const body = await request.json();
+      const content = String(body.content || "").trim();
+      if (!content || content.length > 2000) return Response.json({ error: "Сообщение должно быть от 1 до 2000 символов" }, { status: 400 });
+      const access = await env.DB.prepare("SELECT m.user_id,mb.role FROM messages m JOIN channels c ON c.id=m.channel_id JOIN memberships mb ON mb.community_id=c.community_id AND mb.user_id=? WHERE m.id=? AND m.channel_id=?").bind(user.id,messageId,channelId).first();
+      if (!access) return Response.json({ error: "Сообщение не найдено" }, { status: 404 });
+      if (String(access.user_id) !== String(user.id) && !["owner","admin","moderator"].includes(access.role)) return Response.json({ error: "Недостаточно прав" }, { status: 403 });
+      const message = await env.DB.prepare("UPDATE messages SET content=?,edited_at=CURRENT_TIMESTAMP WHERE id=? AND channel_id=? RETURNING id,channel_id,content,created_at,edited_at,user_id").bind(content,messageId,channelId).first();
+      return Response.json({ message });
+    }
+
+    if (editMatch && request.method === "DELETE") {
+      const [channelId,messageId] = editMatch.slice(1).map(Number);
+      const access = await env.DB.prepare("SELECT m.user_id,mb.role FROM messages m JOIN channels c ON c.id=m.channel_id JOIN memberships mb ON mb.community_id=c.community_id AND mb.user_id=? WHERE m.id=? AND m.channel_id=?").bind(user.id,messageId,channelId).first();
+      if (!access) return Response.json({ error: "Сообщение не найдено" }, { status: 404 });
+      if (String(access.user_id) !== String(user.id) && !["owner","admin","moderator"].includes(access.role)) return Response.json({ error: "Недостаточно прав" }, { status: 403 });
+      await env.DB.prepare("DELETE FROM messages WHERE id=? AND channel_id=?").bind(messageId,channelId).run();
+      return Response.json({ deleted: true });
+    }
+
+    const reactionMatch = url.pathname.match(/^\/api\/channels\/(\d+)\/messages\/(\d+)\/reactions$/);
+    if (reactionMatch && request.method === "POST") {
+      const [channelId,messageId] = reactionMatch.slice(1).map(Number);
+      const body = await request.json();
+      const emoji = String(body.emoji || "").trim();
+      if (!emoji || Array.from(emoji).length > 8 || /[\u0000-\u001f]/u.test(emoji)) return Response.json({ error: "Некорректная реакция" }, { status: 400 });
+      const access = await env.DB.prepare("SELECT 1 AS ok FROM messages m JOIN channels c ON c.id=m.channel_id JOIN memberships mb ON mb.community_id=c.community_id WHERE m.id=? AND m.channel_id=? AND mb.user_id=?").bind(messageId,channelId,user.id).first();
+      if (!access) return Response.json({ error: "Сообщение не найдено" }, { status: 404 });
+      const existing = await env.DB.prepare("DELETE FROM message_reactions WHERE message_id=? AND user_id=? AND emoji=? RETURNING id").bind(messageId,user.id,emoji).first();
+      if (!existing) await env.DB.prepare("INSERT OR IGNORE INTO message_reactions(message_id,user_id,emoji) VALUES(?,?,?)").bind(messageId,user.id,emoji).run();
+      const result = await env.DB.prepare("SELECT emoji,COUNT(*) AS count,MAX(CASE WHEN user_id=? THEN 1 ELSE 0 END) AS reacted FROM message_reactions WHERE message_id=? GROUP BY emoji ORDER BY emoji").bind(user.id,messageId).all();
+      return Response.json({ reactions: result.results.map(x => ({ ...x, reacted: !!x.reacted })) });
+    }
+
+    const voiceRoomsMatch = url.pathname.match(/^\/api\/communities\/(\d+)\/voice-rooms$/);
+    if (voiceRoomsMatch && request.method === "GET") {
+      const communityId = Number(voiceRoomsMatch[1]);
+      const member = await env.DB.prepare("SELECT 1 AS ok FROM memberships WHERE community_id=? AND user_id=?").bind(communityId,user.id).first();
+      if (!member) return Response.json({ error: "Нет доступа" }, { status: 403 });
+      const rooms = await env.DB.prepare("SELECT id,name FROM voice_rooms WHERE community_id=? ORDER BY id").bind(communityId).all();
+      return Response.json({ rooms: rooms.results });
+    }
+
+    if (voiceRoomsMatch && request.method === "POST") {
+      const communityId = Number(voiceRoomsMatch[1]);
+      const body = await request.json();
+      const name = String(body.name || "").trim().slice(0,48);
+      if (!name) return Response.json({ error: "Укажи название комнаты" }, { status: 400 });
+      const member = await env.DB.prepare("SELECT 1 AS ok FROM memberships WHERE community_id=? AND user_id=?").bind(communityId,user.id).first();
+      if (!member) return Response.json({ error: "Нет доступа" }, { status: 403 });
+      const room = await env.DB.prepare("INSERT INTO voice_rooms(community_id,name,created_by) VALUES(?,?,?) RETURNING id,name").bind(communityId,name,user.id).first();
+      return Response.json({ room }, { status: 201 });
+    }
+
     if (url.pathname.startsWith("/realtime/")) {
       const room = url.pathname.slice("/realtime/".length);
       if (!room || room.length > 120) return new Response("Invalid room", { status: 400 });
