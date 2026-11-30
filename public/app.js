@@ -8,6 +8,7 @@ const api = async (url, options={}) => {
 };
 function toast(text){const el=$("#toast");el.textContent=text;el.classList.add("show");setTimeout(()=>el.classList.remove("show"),2600)}
 function initials(s="Z"){return s.slice(0,1).toUpperCase()}
+function closeMobileSidebar(){document.body.classList.remove("mobile-sidebar-open");$("#mobileSidebarBackdrop")?.classList.add("hidden")}
 function showAuth(){$("#authView").classList.remove("hidden");$("#chatView").classList.add("hidden")}
 function showChat(){
   $("#authView").classList.add("hidden");$("#chatView").classList.remove("hidden");
@@ -127,6 +128,8 @@ async function openDm(friend){
   catch(e){toast(e.message)}
 }
 $("#friendsButton").onclick=showFriends;
+$("#mobileMenuButton").onclick=()=>{document.body.classList.add("mobile-sidebar-open");$("#mobileSidebarBackdrop").classList.remove("hidden")};
+$("#mobileSidebarBackdrop").onclick=closeMobileSidebar;
 $("#sendFriendRequest").onclick=async()=>{
   const username=$("#friendUsername").value.trim();if(!username)return;
   try{const d=await api("/api/friends/request",{method:"POST",body:JSON.stringify({username})});$("#friendUsername").value="";$("#friendNotice").textContent=d.message||"Готово";await showFriends()}
