@@ -1,5 +1,5 @@
 const $ = s => document.querySelector(s);
-const state = { token: localStorage.getItem("zuno_token"), user: null, communities: [], community: null, channels: [], channel: null, dmUser: null, friendsMode: false, socket: null, call: null, mode: "login", voiceRoom: null, voiceStream: null, voicePeers: new Map(), voiceScreenStream: null, voiceScreenSenders: new Map(), voiceMembers: [], voiceAudioContext: null, voiceMeters: new Map(), voiceMeterFrame: null };
+const state = { token: localStorage.getItem("zuno_token"), user: null, communities: [], community: null, channels: [], channel: null, dmUser: null, friendsMode: false, socket: null, call: null, mode: "login", voiceRoom: null, voiceStream: null, voicePeers: new Map(), voiceScreenStream: null, voiceScreenSenders: new Map(), voiceMembers: [], voiceAudioContext: null, voiceMeters: new Map(), voiceMeterFrame: null, preferences: {}, replyTo: null };
 const api = async (url, options={}) => {
   const res = await fetch(url,{...options,headers:{"Content-Type":"application/json",...(state.token?{Authorization:"Bearer "+state.token}:{}),...(options.headers||{})}});
   const data = await res.json().catch(()=>({}));
@@ -39,6 +39,7 @@ $("#authForm").onsubmit=async e=>{
 };
 setMode("login");
 async function bootChat(){
+  try{const me=await api("/api/me");state.user=me.user;state.preferences=me.preferences||{};applyTheme(state.preferences.theme||localStorage.getItem("zuno_theme")||"dark")}catch(e){console.warn("Profile settings unavailable",e.message)}
   showChat();
   try{
     const d=await api("/api/communities");state.communities=d.communities;renderCommunities();
@@ -46,6 +47,22 @@ async function bootChat(){
     if(state.socket)state.socket.disconnect();
     state.socket=io({auth:{token:state.token}});
     state.socket.on("message:new",m=>{if(!state.dmUser&&state.channel&&String(m.channel_id)===String(state.channel.id))appendMessage(m)});
+    state.socket.on("connect_error",()=>toast("Соединение потеряно. Переподключаемся…"));
+    state.socket.on("connect",()=>{if(state.channel)state.socket.emit("channel:join",state.channel.id)});
+    state.socket.on("message:updated",m=>{
+      if(!state.dmUser&&state.channel&&String(m.channel_id)===String(state.channel.id)){
+        const el=$('#messageList').querySelector('[data-id="'+m.id+'"]');
+        if(el){const p=el.querySelector('.message-body p');if(p)p.textContent=m.content;let edited=el.querySelector('.message-edited');if(!edited){edited=document.createElement('small');edited.className='message-edited';el.querySelector('.message-meta').append(edited)}edited.textContent='изменено'}
+      }
+    });
+    state.socket.on("message:deleted",m=>{
+      if(!state.dmUser&&state.channel&&String(m.channel_id)===String(state.channel.id))$('#messageList').querySelector('[data-id="'+m.id+'"]')?.remove();
+    });
+    state.socket.on("message:reactions",m=>{
+      if(!state.dmUser&&state.channel&&String(m.channel_id)===String(state.channel.id)){
+        const el=$('#messageList').querySelector('[data-id="'+m.id+'"]');if(el)renderMessageReactions(el,m.reactions||[]);
+      }
+    });
     state.socket.on("dm:new",m=>{if(state.dmUser&&String(m.sender_id)===String(state.dmUser.id))appendMessage(m)});
     state.socket.on("call:incoming",onIncomingCall);
     state.socket.on("call:ringing",({callId})=>{if(state.call)state.call.callId=callId});
@@ -79,12 +96,40 @@ async function selectCommunity(c){
 }
 async function selectChannel(ch){
   $("#startAudioCall").classList.add("hidden");$("#startVideoCall").classList.add("hidden");
-  closeMobileSidebar();state.dmUser=null;state.friendsMode=false;state.channel=ch;$("#friendsView").classList.add("hidden");$("#welcome").classList.add("hidden");$("#messageList").classList.remove("hidden");$("#messageForm").classList.remove("hidden");
+  closeMobileSidebar();state.dmUser=null;state.friendsMode=false;state.channel=ch;state.replyTo=null;$("#friendsView").classList.add("hidden");$("#welcome").classList.add("hidden");$("#messageList").classList.remove("hidden");$("#messageForm").classList.remove("hidden");
   $("#channelTitle").textContent=ch.name;$("#messageInput").placeholder="Написать в #"+ch.name+"...";
   [...$("#channelList").children].forEach((el,i)=>el.classList.toggle("active",state.channels[i]?.id===ch.id));
   if(state.socket)state.socket.emit("channel:join",ch.id);
   const d=await api("/api/channels/"+ch.id+"/messages");$("#messageList").innerHTML="";d.messages.forEach(appendMessage);
   $("#messageList").scrollTop=$("#messageList").scrollHeight;
+}
+function renderMessageReactions(el,reactions=[]){
+  let row=el.querySelector(".message-reactions");
+  if(!row){row=document.createElement("div");row.className="message-reactions";el.querySelector(".message-body").append(row)}
+  row.innerHTML="";
+  reactions.forEach(r=>{
+    const b=document.createElement("button");b.type="button";b.className="reaction-chip"+(r.reacted?" reacted":"");
+    b.textContent=r.emoji+" "+r.count;b.title="Поставить или убрать реакцию";
+    b.onclick=()=>toggleReaction(el.dataset.id,r.emoji);row.append(b);
+  });
+}
+async function toggleReaction(messageId,emoji){
+  if(!state.channel||state.dmUser)return;
+  try{
+    const d=await api("/api/channels/"+state.channel.id+"/messages/"+messageId+"/reactions",{method:"POST",body:JSON.stringify({emoji})});
+    const el=$("#messageList").querySelector('[data-id="'+messageId+'"]');if(el)renderMessageReactions(el,d.reactions);
+  }catch(e){toast(e.message)}
+}
+async function editMessage(messageId,current){
+  const content=prompt("Измени сообщение:",current);
+  if(content===null||content.trim()===current)return;
+  try{await api("/api/channels/"+state.channel.id+"/messages/"+messageId,{method:"PATCH",body:JSON.stringify({content})})}
+  catch(e){toast(e.message)}
+}
+async function deleteMessage(messageId){
+  if(!confirm("Удалить это сообщение?"))return;
+  try{await api("/api/channels/"+state.channel.id+"/messages/"+messageId,{method:"DELETE"})}
+  catch(e){toast(e.message)}
 }
 function appendMessage(m){
   if($("#messageList").querySelector('[data-id="'+m.id+'"]'))return;
@@ -94,14 +139,39 @@ function appendMessage(m){
   const meta=document.createElement("div");meta.className="message-meta";
   const name=document.createElement("b");name.textContent=m.user?.username||m.username||"Участник";
   const time=document.createElement("time");time.textContent=new Date(m.created_at||Date.now()).toLocaleString("ru-RU",{hour:"2-digit",minute:"2-digit"});
-  meta.append(name,time);const p=document.createElement("p");p.textContent=m.content;body.append(meta,p);el.append(avatar,body);
+  meta.append(name,time);
+  if(m.edited_at){const edited=document.createElement("small");edited.className="message-edited";edited.textContent="изменено";meta.append(edited)}
+  if(m.reply_to&&m.reply_content){const quote=document.createElement("div");quote.className="message-reply-preview";quote.textContent="↪ "+(m.reply_username||"Ответ")+" · "+m.reply_content;body.append(quote)}
+  const p=document.createElement("p");p.textContent=m.content;body.append(meta,p);
+  el.append(avatar,body);
+  const own=String(m.user_id??m.sender_id)===String(state.user?.id);
+  if(!state.dmUser){
+    const actions=document.createElement("div");actions.className="message-actions";
+    const reply=document.createElement("button");reply.type="button";reply.textContent="↩";reply.title="Ответить";reply.onclick=()=>{state.replyTo={id:m.id,username:m.user?.username||m.username||"Участник",content:m.content};$("#messageInput").placeholder="Ответ "+state.replyTo.username+"…";$("#messageInput").focus()};actions.append(reply);
+    const react=document.createElement("button");react.type="button";react.textContent="☺";react.title="Добавить реакцию";react.onclick=()=>toggleReaction(m.id,"👍");actions.append(react);
+    if(own||["owner","admin","moderator"].includes(state.community?.role)){
+      const edit=document.createElement("button");edit.type="button";edit.textContent="✎";edit.title="Изменить сообщение";edit.onclick=()=>editMessage(m.id,m.content);actions.append(edit);
+      const del=document.createElement("button");del.type="button";del.textContent="⌫";del.title="Удалить сообщение";del.onclick=()=>deleteMessage(m.id);actions.append(del);
+    }
+    el.append(actions);
+    el.addEventListener("contextmenu",e=>{
+      e.preventDefault();
+      const choices=["👍 Реакция"];if(own||["owner","admin","moderator"].includes(state.community?.role))choices.push("Изменить","Удалить");
+      const action=prompt("Действие с сообщением:\n"+choices.map((x,i)=>(i+1)+". "+x).join("\n"));
+      if(action==="1")toggleReaction(m.id,"👍");
+      if(action==="2"&&choices.includes("Изменить"))editMessage(m.id,m.content);
+      if(action==="3"&&choices.includes("Удалить"))deleteMessage(m.id);
+    });
+  }
+  renderMessageReactions(el,m.reactions||[]);
   $("#messageList").append(el);$("#messageList").scrollTop=$("#messageList").scrollHeight;
 }
 $("#messageForm").onsubmit=async e=>{
   e.preventDefault();const content=$("#messageInput").value.trim();if(!content||(!state.channel&&!state.dmUser))return;$("#messageInput").value="";
   try{
     const url=state.dmUser?"/api/dms/"+state.dmUser.id:"/api/channels/"+state.channel.id+"/messages";
-    const d=await api(url,{method:"POST",body:JSON.stringify({content})});appendMessage(d.message);
+    const payload={content};if(state.channel&&state.replyTo)payload.reply_to=state.replyTo.id;
+    const d=await api(url,{method:"POST",body:JSON.stringify(payload)});appendMessage(d.message);state.replyTo=null;$("#messageInput").placeholder=state.dmUser?"Написать "+state.dmUser.username+"...":"Написать в #"+(state.channel?.name||"общий")+"...";
   }catch(err){toast(err.message)}
 };
 
@@ -276,6 +346,9 @@ async function openDm(friend){
   catch(e){toast(e.message)}
 }
 $("#friendsButton").onclick=showFriends;
+$("#settingsButton").onclick=openSettings;
+$("#settingsButtonSide").onclick=openSettings;
+$("#searchButton").onclick=openSearch;
 $("#mobileMenuButton").onclick=()=>{document.body.classList.add("mobile-sidebar-open");$("#mobileSidebarBackdrop").classList.remove("hidden")};
 $("#mobileSidebarBackdrop").onclick=closeMobileSidebar;
 $("#sendFriendRequest").onclick=async()=>{
@@ -387,6 +460,39 @@ $("#callCamera").onclick=()=>{
   $("#callCamera").classList.toggle("muted",!t.enabled);$("#callCamera").textContent=t.enabled?"Камера":"Камера выкл.";
 };
 
+function applyTheme(theme){
+  const value=theme==="light"?"light":"dark";
+  document.documentElement.dataset.theme=value;
+  localStorage.setItem("zuno_theme",value);
+}
+async function openSettings(){
+  const bio=prompt("О себе (до 190 символов):",state.user?.bio||"");
+  if(bio===null)return;
+  const custom_status=prompt("Пользовательский статус (до 64 символов):",state.user?.custom_status||"");
+  if(custom_status===null)return;
+  const status=prompt("Статус: online / idle / dnd / invisible",state.user?.status||"online");
+  if(status===null)return;
+  try{
+    const d=await api("/api/me/profile",{method:"PATCH",body:JSON.stringify({bio,custom_status,status})});
+    state.user={...state.user,...d.user};
+    const light=confirm("Включить светлую тему? Нажми «Отмена», чтобы оставить тёмную.");
+    const selected=light?"light":"dark";applyTheme(selected);
+    await api("/api/me/preferences",{method:"PATCH",body:JSON.stringify({key:"theme",value:selected})});
+    toast("Профиль и настройки сохранены");
+  }catch(e){toast(e.message)}
+}
+function openSearch(){
+  $("#modal").classList.remove("hidden");
+  $("#modalEyebrow").textContent="ПОИСК ZUNO";
+  $("#modalTitle").textContent="Найти сообщения и людей";
+  $("#modalText").textContent="Поиск учитывает только сообщения в сообществах, где ты состоишь.";
+  $("#modalLabel").textContent="Поисковый запрос";
+  $("#modalInput").placeholder="Например, встреча или mitsu";
+  $("#modalInput").value="";$("#modalInput").maxLength=80;
+  $("#modalError").textContent="";$("#modalResults").innerHTML="";
+  $("#modalSubmit").textContent="Найти";$("#modalForm").dataset.mode="search";
+  setTimeout(()=>$("#modalInput").focus(),50);
+}
 function openModal(mode){
   const join=mode==="join";$("#modal").classList.remove("hidden");
   $("#modalEyebrow").textContent=join?"ПРИСОЕДИНИТЬСЯ":"НОВОЕ ПРОСТРАНСТВО";
@@ -403,6 +509,26 @@ $("#modal").onclick=e=>{if(e.target.id==="modal")$("#modal").classList.add("hidd
 $("#modalForm").onsubmit=async e=>{
   e.preventDefault();const mode=e.currentTarget.dataset.mode;
   try{
+    if(mode==="search"){
+      const d=await api("/api/search?q="+encodeURIComponent($("#modalInput").value.trim()));
+      const wrap=$("#modalResults");wrap.innerHTML="";
+      const heading=document.createElement("b");heading.textContent="Сообщения";wrap.append(heading);
+      if(!d.messages.length){const empty=document.createElement("p");empty.textContent="Совпадений в сообщениях нет";wrap.append(empty)}
+      d.messages.forEach(m=>{
+        const b=document.createElement("button");b.type="button";b.className="search-result";
+        const title=document.createElement("b");title.textContent="#"+m.channel_name+" · "+m.username;
+        const snippet=document.createElement("span");snippet.textContent=m.content;
+        b.append(title,snippet);b.onclick=async()=>{
+          const community=state.communities.find(c=>String(c.id)===String(m.community_id));
+          if(community){await selectCommunity(community);const ch=state.channels.find(c=>String(c.id)===String(m.channel_id));if(ch)await selectChannel(ch);$("#modal").classList.add("hidden")}
+          else toast("Сообщество больше недоступно");
+        };wrap.append(b);
+      });
+      const people=document.createElement("b");people.textContent="Пользователи";wrap.append(people);
+      d.users.forEach(u=>{const b=document.createElement("button");b.type="button";b.className="search-result";b.textContent="@"+u.username;b.onclick=async()=>{try{const profile=await api("/api/users/"+u.id);const p=profile.profile;$("#modalTitle").textContent="@"+p.username;$("#modalText").textContent=(p.custom_status||"")+(p.bio?" · "+p.bio:"")||"Профиль пока пуст";$("#modalResults").innerHTML="";$("#modalError").textContent="Статус: "+(p.status||"неизвестен")+" · В ZUNO с "+new Date(p.created_at).toLocaleDateString("ru-RU")}catch(e){toast(e.message)}};wrap.append(b)});
+      $("#modalError").textContent=d.messages.length||d.users.length?"":"Ничего не найдено";
+      return;
+    }
     if(mode==="join")await api("/api/communities/join",{method:"POST",body:JSON.stringify({code:$("#modalInput").value.trim()})});
     else await api("/api/communities",{method:"POST",body:JSON.stringify({name:$("#modalInput").value.trim()})});
     $("#modal").classList.add("hidden");const d=await api("/api/communities");state.communities=d.communities;renderCommunities();
@@ -414,9 +540,27 @@ $("#addCommunity").onclick=()=>openModal("create");$("#joinCommunity").onclick=(
 $("#welcomeCreate").onclick=()=>openModal("create");$("#welcomeJoin").onclick=()=>openModal("join");
 $("#inviteButton").onclick=()=>{if(state.community){navigator.clipboard?.writeText(state.community.invite_code);toast("Код приглашения: "+state.community.invite_code)}};
 $("#communityMenu").onclick=()=>{if(state.community)toast("Код приглашения: "+state.community.invite_code)};
-$("#addChannel").onclick=()=>toast("Создание каналов добавим следующим этапом");
+$("#addChannel").onclick=async()=>{
+  if(!state.community)return toast("Сначала выбери сообщество");
+  if(state.community.role!=="owner"&&state.community.role!=="admin"&&state.community.role!=="moderator")return toast("Недостаточно прав для создания канала");
+  const name=prompt("Название текстового канала:");
+  if(!name?.trim())return;
+  try{
+    await api("/api/communities/"+state.community.id+"/channels",{method:"POST",body:JSON.stringify({name:name.trim()})});
+    const d=await api("/api/communities/"+state.community.id+"/channels");
+    state.channels=d.channels;
+    $("#channelList").innerHTML="";
+    state.channels.forEach(ch=>{
+      const b=document.createElement("button");b.className="channel-item";b.innerHTML='<span>#</span><span></span>';
+      b.lastChild.textContent=ch.name;b.onclick=()=>selectChannel(ch);$("#channelList").append(b);
+    });
+    const created=state.channels.find(ch=>ch.name===name.trim());
+    if(created)await selectChannel(created);
+    toast("Канал создан");
+  }catch(e){toast(e.message)}
+};
 $("#logout").onclick=()=>{leaveVoiceRoom();localStorage.removeItem("zuno_token");state.token=null;state.user=null;location.reload()};
 (async()=>{
-  if(state.token){try{const d=await api("/api/me");state.user=d.user;await bootChat()}catch{localStorage.removeItem("zuno_token");state.token=null;showAuth()}}
+  if(state.token){try{const d=await api("/api/me");state.user=d.user;state.preferences=d.preferences||{};applyTheme(state.preferences.theme||localStorage.getItem("zuno_theme")||"dark");await bootChat()}catch{localStorage.removeItem("zuno_token");state.token=null;showAuth()}}
   else showAuth();
 })();
