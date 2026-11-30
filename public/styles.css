@@ -118,3 +118,36 @@
 .call-control.accept{background:#248a52}.call-control.reject{background:#d83c45}.call-control.muted{background:#d83c45}
 .call-control.hidden{display:none}
 @media(max-width:600px){.call-overlay{padding:10px;align-items:end}.call-panel{padding:18px 14px calc(18px + env(safe-area-inset-bottom));border-radius:18px 18px 12px 12px}.call-video-stage{height:min(48dvh,300px)}#localVideo{width:88px;height:66px}.call-control{padding:12px 13px;font-size:13px}}
+
+
+/* Multi-user voice rooms */
+.voice-room-tools{display:flex;align-items:center;justify-content:space-between;margin:18px 12px 7px;color:#949ba4;font-size:10px;font-weight:800;letter-spacing:.08em}
+.voice-room-tools button{width:24px;height:24px;border:0;border-radius:4px;background:transparent;color:#b5bac1;font-size:20px;cursor:pointer}
+.voice-room-tools button:hover{background:#383a40;color:#fff}
+.voice-room-list{display:flex;flex-direction:column;gap:3px;padding:0 8px 8px}
+.voice-room-item{display:flex;align-items:center;gap:9px;width:100%;min-height:37px;padding:7px 9px;border:0;border-radius:5px;background:transparent;color:#b5bac1;text-align:left;cursor:pointer}
+.voice-room-item:hover,.voice-room-item.active{background:#383a40;color:#fff}
+.voice-room-item .room-symbol{font-size:17px;color:#23a559}
+.voice-room-item .room-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.voice-room-item .room-count{font-size:10px;color:#949ba4}
+.voice-room-users{display:flex;flex-direction:column;gap:2px;margin:0 0 7px 29px}
+.voice-room-user{display:flex;align-items:center;gap:7px;padding:4px 5px;color:#b5bac1;font-size:11px}
+.voice-room-user .user-avatar{width:23px;height:23px;flex-basis:23px;font-size:10px}
+.voice-room-user .speaking-dot{width:7px;height:7px;border-radius:50%;background:#23a559;margin-left:auto}
+.voice-overlay{position:fixed;z-index:900;inset:0;display:grid;place-items:center;padding:18px;background:#08090dbb;backdrop-filter:blur(12px)}
+.voice-overlay.hidden{display:none}
+.voice-panel{width:min(600px,100%);max-height:min(80dvh,700px);overflow:auto;padding:24px;border:1px solid #3b3e46;border-radius:18px;background:#23252b;box-shadow:0 24px 90px #0009}
+.voice-panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:15px;margin-bottom:20px}
+.voice-panel-head h2{margin:5px 0;font-size:23px;color:#fff}
+.voice-panel-head p{margin:0;color:#b5bac1;font-size:13px}
+.voice-participants{display:grid;grid-template-columns:repeat(auto-fill,minmax(125px,1fr));gap:10px;min-height:130px}
+.voice-participant{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:125px;padding:15px 8px;border:1px solid #3b3e46;border-radius:12px;background:#2b2d31;color:#fff}
+.voice-participant .user-avatar{width:54px;height:54px;flex-basis:54px;font-size:20px}
+.voice-participant.speaking{border-color:#23a559;box-shadow:inset 0 0 0 1px #23a55955}
+.voice-participant small{color:#b5bac1;font-size:12px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.voice-controls{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:20px}
+.voice-control{border:0;border-radius:9px;padding:12px 17px;background:#3a3d45;color:#fff;font-weight:650;cursor:pointer}
+.voice-control:hover{background:#4b4e57}
+.voice-control.muted{background:#d83c45}
+.voice-control.leave{background:#d83c45}
+@media(max-width:600px){.voice-overlay{align-items:end;padding:10px}.voice-panel{width:100%;padding:20px 14px calc(18px + env(safe-area-inset-bottom));border-radius:18px 18px 10px 10px}.voice-participants{grid-template-columns:repeat(auto-fill,minmax(95px,1fr));gap:7px}.voice-participant{min-height:105px;padding:10px 5px}}
