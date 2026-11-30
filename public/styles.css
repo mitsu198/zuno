@@ -111,7 +111,7 @@
 #localVideo{position:absolute;right:12px;bottom:12px;width:112px;height:82px;border:2px solid #fff5;border-radius:10px;background:#30333b;z-index:2}
 .call-video-stage.audio-only #remoteVideo,.call-video-stage.audio-only #localVideo{display:none}
 .call-avatar{width:88px;height:88px;border-radius:50%;display:grid;place-items:center;background:#5865f2;color:#fff;font-size:36px;font-weight:800;box-shadow:0 0 0 14px #5865f222}
-.call-video-stage:not(.audio-only):has(#remoteVideo[src]) .call-avatar{display:none}
+.call-video-stage.has-remote .call-avatar{display:none}
 #remoteAudio{display:none}
 .call-controls{display:flex;justify-content:center;flex-wrap:wrap;gap:10px;padding-top:18px}
 .call-control{border:0;border-radius:10px;padding:12px 17px;background:#3a3d45;color:#fff;font-weight:650;cursor:pointer}
