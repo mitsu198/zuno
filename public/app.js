@@ -525,7 +525,7 @@ $("#modalForm").onsubmit=async e=>{
         };wrap.append(b);
       });
       const people=document.createElement("b");people.textContent="Пользователи";wrap.append(people);
-      d.users.forEach(u=>{const b=document.createElement("button");b.type="button";b.className="search-result";b.textContent="@"+u.username;b.onclick=()=>toast("Пользователь: @"+u.username);wrap.append(b)});
+      d.users.forEach(u=>{const b=document.createElement("button");b.type="button";b.className="search-result";b.textContent="@"+u.username;b.onclick=async()=>{try{const profile=await api("/api/users/"+u.id);const p=profile.profile;$("#modalTitle").textContent="@"+p.username;$("#modalText").textContent=(p.custom_status||"")+(p.bio?" · "+p.bio:"")||"Профиль пока пуст";$("#modalResults").innerHTML="";$("#modalError").textContent="Статус: "+(p.status||"неизвестен")+" · В ZUNO с "+new Date(p.created_at).toLocaleDateString("ru-RU")}catch(e){toast(e.message)}};wrap.append(b)});
       $("#modalError").textContent=d.messages.length||d.users.length?"":"Ничего не найдено";
       return;
     }
