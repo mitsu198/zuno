@@ -38,6 +38,12 @@ async function signMeteredToken(payload, secret, keyId) {
   return data + "." + toBase64Url(signature);
 }
 
+async function publishRealtime(env,event,data,scope={}) {
+  const id=env.REALTIME.idFromName("global");
+  const stub=env.REALTIME.get(id);
+  await stub.fetch("https://zuno.internal/publish",{method:"POST",headers:{"Content-Type":"application/json","X-Zuno-Internal":env.JWT_SECRET},body:JSON.stringify({event,data,scope})});
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -188,6 +194,7 @@ export default {
         const parent = await env.DB.prepare("SELECT m.content,u.username FROM messages m JOIN users u ON u.id=m.user_id WHERE m.id=?").bind(replyTo).first();
         if (parent) { message.reply_content = parent.content; message.reply_username = parent.username; }
       }
+      await publishRealtime(env,"message:new",message,{channelId:String(channelId)});
       return Response.json({ message }, { status: 201 });
     }
 
@@ -296,6 +303,7 @@ export default {
       if (!access) return Response.json({ error: "Сообщение не найдено" }, { status: 404 });
       if (String(access.user_id) !== String(user.id) && !["owner","admin","moderator"].includes(access.role)) return Response.json({ error: "Недостаточно прав" }, { status: 403 });
       const message = await env.DB.prepare("UPDATE messages SET content=?,edited_at=CURRENT_TIMESTAMP WHERE id=? AND channel_id=? RETURNING id,channel_id,content,created_at,edited_at,user_id").bind(content,messageId,channelId).first();
+      await publishRealtime(env,"message:updated",message,{channelId:String(channelId)});
       return Response.json({ message });
     }
 
@@ -305,6 +313,7 @@ export default {
       if (!access) return Response.json({ error: "Сообщение не найдено" }, { status: 404 });
       if (String(access.user_id) !== String(user.id) && !["owner","admin","moderator"].includes(access.role)) return Response.json({ error: "Недостаточно прав" }, { status: 403 });
       await env.DB.prepare("DELETE FROM messages WHERE id=? AND channel_id=?").bind(messageId,channelId).run();
+      await publishRealtime(env,"message:deleted",{id:String(messageId),channel_id:String(channelId)},{channelId:String(channelId)});
       return Response.json({ deleted: true });
     }
 
@@ -319,7 +328,9 @@ export default {
       const existing = await env.DB.prepare("DELETE FROM message_reactions WHERE message_id=? AND user_id=? AND emoji=? RETURNING id").bind(messageId,user.id,emoji).first();
       if (!existing) await env.DB.prepare("INSERT OR IGNORE INTO message_reactions(message_id,user_id,emoji) VALUES(?,?,?)").bind(messageId,user.id,emoji).run();
       const result = await env.DB.prepare("SELECT emoji,COUNT(*) AS count,MAX(CASE WHEN user_id=? THEN 1 ELSE 0 END) AS reacted FROM message_reactions WHERE message_id=? GROUP BY emoji ORDER BY emoji").bind(user.id,messageId).all();
-      return Response.json({ reactions: result.results.map(x => ({ ...x, reacted: !!x.reacted })) });
+      const reactions = result.results.map(x => ({ ...x, reacted: !!x.reacted }));
+      await publishRealtime(env,"message:reactions",{id:String(messageId),channel_id:String(channelId),reactions},{channelId:String(channelId)});
+      return Response.json({ reactions });
     }
 
     const voiceRoomsMatch = url.pathname.match(/^\/api\/communities\/(\d+)\/voice-rooms$/);
@@ -409,6 +420,18 @@ class ZunoRealtimeRoom {
   }
 
   async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === "/publish" && request.method === "POST") {
+      if (!this.env.JWT_SECRET || request.headers.get("X-Zuno-Internal") !== this.env.JWT_SECRET) return new Response("Forbidden",{status:403});
+      const packet = await request.json();
+      const scope = packet.scope || {};
+      this.broadcast(packet.event,packet.data,a => {
+        if (scope.channelId && !(a.channels || []).includes(String(scope.channelId))) return false;
+        if (scope.userId && String(a.userId) !== String(scope.userId)) return false;
+        return true;
+      });
+      return Response.json({ok:true});
+    }
     if (request.headers.get("Upgrade") !== "websocket") return new Response("WebSocket upgrade required", { status: 426 });
     const userId = request.headers.get("X-Zuno-User-Id");
     const username = request.headers.get("X-Zuno-Username");
