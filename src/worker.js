@@ -76,9 +76,9 @@ export default {
     }
 
     if (url.pathname === "/api/me" && request.method === "GET") {
-      const user = await authenticate(request, env);
-      if (!user) return Response.json({ error: "Нужно войти в аккаунт" }, { status: 401 });
-      const row = await env.DB.prepare("SELECT id,username,avatar,status,bio,custom_status,banner,preferences FROM users WHERE id=?").bind(user.id).first();
+      const meUser = await authenticate(request, env);
+      if (!meUser) return Response.json({ error: "Нужно войти в аккаунт" }, { status: 401 });
+      const row = await env.DB.prepare("SELECT id,username,avatar,status,bio,custom_status,banner,preferences FROM users WHERE id=?").bind(meUser.id).first();
       if (!row) return Response.json({ error: "Аккаунт не найден" }, { status: 404 });
       let preferences = {};
       try { preferences = JSON.parse(row.preferences || "{}"); } catch {}
@@ -132,7 +132,7 @@ export default {
       const communityId = Number(channelsMatch[1]);
       const body = await request.json();
       const name = String(body.name || "").trim();
-      if (!name || name.length > 48 || !/^[\\p{L}\\p{N}_-]+$/u.test(name)) return Response.json({ error: "Название канала должно содержать 1–48 букв, цифр, дефисов или подчёркиваний" }, { status: 400 });
+      if (!name || name.length > 48 || !/^[\p{L}\p{N}_-]+$/u.test(name)) return Response.json({ error: "Название канала должно содержать 1–48 букв, цифр, дефисов или подчёркиваний" }, { status: 400 });
       const membership = await env.DB.prepare("SELECT role FROM memberships WHERE user_id=? AND community_id=?").bind(user.id,communityId).first();
       if (!membership) return Response.json({ error: "Нет доступа к сообществу" }, { status: 403 });
       if (!["owner","admin","moderator"].includes(membership.role)) return Response.json({ error: "Создавать каналы могут только владелец и модераторы" }, { status: 403 });
