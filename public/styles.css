@@ -279,3 +279,5 @@
 .notification-copy time{font-size:10px;color:#777384}
 .notification-empty{padding:24px 12px;text-align:center;color:#8e899d;font-size:12px}
 @media(max-width:600px){.notifications-panel{right:10px;top:calc(100% + 8px);width:calc(100vw - 20px)}}
+
+.user-avatar{background-size:cover;background-position:center;overflow:hidden}.user-avatar.has-image{color:transparent}.profile-bar .user-avatar,#miniAvatar,#profileAvatar{cursor:pointer}.message-image{display:block;max-width:min(420px,100%);max-height:360px;object-fit:contain;border-radius:12px;margin-top:10px;cursor:zoom-in;border:1px solid #ffffff14}.image-lightbox{position:fixed;inset:0;z-index:1000;background:#050508ed;display:flex;align-items:center;justify-content:center;padding:24px}.image-lightbox img{max-width:95vw;max-height:90vh;object-fit:contain;border-radius:12px}.image-lightbox button{position:absolute;top:18px;right:20px;border:0;border-radius:50%;width:42px;height:42px;background:#ffffff20;color:white;font-size:28px}.member-panel{background-repeat:no-repeat;background-size:100% 210px;background-position:top center;transition:background-image .2s ease}.composer-plus{flex:0 0 34px}
