@@ -31,12 +31,14 @@ async function initDb() {
   await query(`
     CREATE TABLE IF NOT EXISTS users (
       id BIGSERIAL PRIMARY KEY, username VARCHAR(24) UNIQUE NOT NULL,
-      email VARCHAR(255) UNIQUE NOT NULL, password_hash TEXT NOT NULL,
+      email VARCHAR(255) UNIQUE, password_hash TEXT NOT NULL,
       email_verified BOOLEAN NOT NULL DEFAULT TRUE,
       avatar TEXT, status VARCHAR(16) NOT NULL DEFAULT 'online',
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE users ALTER COLUMN email DROP NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_unique ON users (lower(username));
     CREATE TABLE IF NOT EXISTS pending_email_verifications (
       email VARCHAR(255) PRIMARY KEY,
       username VARCHAR(24) NOT NULL,
@@ -112,98 +114,29 @@ async function sendVerificationEmail(email, code) {
 app.post("/api/auth/register", async (req, res) => {
   try {
     const username = String(req.body.username || "").trim();
-    const email = String(req.body.email || "").trim().toLowerCase();
     const password = String(req.body.password || "");
     if (!/^[a-zA-Z0-9_]{3,24}$/.test(username)) return res.status(400).json({ error: "Ник: 3–24 символа, латиница, цифры и _" });
-    if (!/^\S+@\S+\.\S+$/.test(email)) return res.status(400).json({ error: "Проверь адрес электронной почты" });
-    if (password.length < 8) return res.status(400).json({ error: "Пароль должен быть не короче 8 символов" });
-    const existing = await query("SELECT 1 FROM users WHERE lower(email)=$1 OR lower(username)=$2", [email, username.toLowerCase()]);
-    if (existing.rowCount) return res.status(409).json({ error: "Такой email или ник уже зарегистрирован" });
-    const pending = await query("SELECT * FROM pending_email_verifications WHERE email=$1 OR lower(username)=lower($2) LIMIT 1", [email, username]);
-    if (pending.rows[0] && Date.now() - new Date(pending.rows[0].last_sent_at).getTime() < 60000) {
-      return res.status(429).json({ error: "Код уже отправлен. Подожди минуту перед повторной отправкой." });
-    }
+    if (password.length < 8 || password.length > 128) return res.status(400).json({ error: "Пароль должен быть от 8 до 128 символов" });
     const passwordHash = await bcrypt.hash(password, 12);
-    const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
-    await sendVerificationEmail(email, code);
-    await query(`INSERT INTO pending_email_verifications(email,username,password_hash,code_hash,expires_at,attempts,last_sent_at)
-      VALUES($1,$2,$3,$4,NOW()+INTERVAL '10 minutes',0,NOW())
-      ON CONFLICT(email) DO UPDATE SET username=EXCLUDED.username,password_hash=EXCLUDED.password_hash,
-      code_hash=EXCLUDED.code_hash,expires_at=EXCLUDED.expires_at,attempts=0,last_sent_at=NOW()`,
-      [email, username, passwordHash, hashEmailCode(email, code)]);
-    res.status(202).json({ verificationRequired: true, email });
-  } catch (e) {
-    if (e.code === "23505") return res.status(409).json({ error: "Этот ник уже используется для незавершённой регистрации" });
-    if (e.message === "EMAIL_NOT_CONFIGURED") return res.status(503).json({ error: "Отправка писем ещё не настроена. Скоро вернёмся!" });
-    if (e.message === "EMAIL_SEND_FAILED") return res.status(502).json({ error: "Не удалось отправить письмо. Проверь почту или попробуй позже." });
-    res.status(503).json({ error: e.message === "DATABASE_NOT_CONFIGURED" ? "База данных ещё не подключена" : "Не удалось начать регистрацию" });
-  }
-});
-app.post("/api/auth/verify-email", async (req, res) => {
-  const email = String(req.body.email || "").trim().toLowerCase();
-  const code = String(req.body.code || "").trim();
-  if (!/^\S+@\S+\.\S+$/.test(email) || !/^\d{6}$/.test(code)) return res.status(400).json({ error: "Введи email и шестизначный код" });
-  const client = await pool?.connect().catch(() => null);
-  if (!client) return res.status(503).json({ error: "База данных ещё не подключена" });
-  try {
-    const found = await client.query("SELECT * FROM pending_email_verifications WHERE email=$1", [email]);
-    const pending = found.rows[0];
-    if (!pending) return res.status(404).json({ error: "Заявка на регистрацию не найдена. Начни регистрацию заново." });
-    if (new Date(pending.expires_at).getTime() < Date.now()) {
-      await client.query("DELETE FROM pending_email_verifications WHERE email=$1", [email]);
-      return res.status(410).json({ error: "Срок действия кода истёк. Запроси новый код." });
-    }
-    if (pending.attempts >= 5) {
-      await client.query("DELETE FROM pending_email_verifications WHERE email=$1", [email]);
-      return res.status(429).json({ error: "Слишком много попыток. Начни регистрацию заново." });
-    }
-    const expected = Buffer.from(pending.code_hash, "hex");
-    const actual = Buffer.from(hashEmailCode(email, code), "hex");
-    if (expected.length !== actual.length || !crypto.timingSafeEqual(expected, actual)) {
-      await client.query("UPDATE pending_email_verifications SET attempts=attempts+1 WHERE email=$1", [email]);
-      return res.status(400).json({ error: "Неверный код. Проверь письмо и попробуй ещё раз." });
-    }
-    await client.query("BEGIN");
-    const inserted = await client.query(
-      "INSERT INTO users(username,email,password_hash,email_verified) VALUES($1,$2,$3,TRUE) RETURNING id,username,avatar,status",
-      [pending.username, email, pending.password_hash]
-    );
-    await client.query("DELETE FROM pending_email_verifications WHERE email=$1", [email]);
-    await client.query("COMMIT");
-    const user = safeUser(inserted.rows[0]);
+    const result = await query("INSERT INTO users(username,password_hash,email_verified) VALUES($1,$2,TRUE) RETURNING id,username,avatar,status", [username, passwordHash]);
+    const user = safeUser(result.rows[0]);
     res.status(201).json({ token: jwt.sign(user, JWT_SECRET, { expiresIn: "30d" }), user });
   } catch (e) {
-    await client.query("ROLLBACK").catch(() => {});
-    if (e.code === "23505") return res.status(409).json({ error: "Этот email или ник уже зарегистрирован" });
-    res.status(500).json({ error: "Не удалось подтвердить почту. Попробуй ещё раз." });
-  } finally { client.release(); }
-});
-app.post("/api/auth/resend-code", async (req, res) => {
-  const email = String(req.body.email || "").trim().toLowerCase();
-  if (!/^\S+@\S+\.\S+$/.test(email)) return res.status(400).json({ error: "Проверь адрес электронной почты" });
-  try {
-    const found = await query("SELECT * FROM pending_email_verifications WHERE email=$1", [email]);
-    const pending = found.rows[0];
-    if (!pending) return res.status(404).json({ error: "Заявка не найдена. Начни регистрацию заново." });
-    if (Date.now() - new Date(pending.last_sent_at).getTime() < 60000) return res.status(429).json({ error: "Подожди минуту перед повторной отправкой." });
-    const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
-    await sendVerificationEmail(email, code);
-    await query("UPDATE pending_email_verifications SET code_hash=$2,expires_at=NOW()+INTERVAL '10 minutes',attempts=0,last_sent_at=NOW() WHERE email=$1", [email, hashEmailCode(email, code)]);
-    res.json({ sent: true });
-  } catch (e) {
-    res.status(502).json({ error: e.message === "EMAIL_NOT_CONFIGURED" ? "Отправка писем ещё не настроена." : "Не удалось отправить новый код." });
+    if (e.code === "23505") return res.status(409).json({ error: "Этот ник уже занят. Выбери другой." });
+    res.status(503).json({ error: e.message === "DATABASE_NOT_CONFIGURED" ? "База данных ещё не подключена" : "Не удалось создать аккаунт" });
   }
 });
 app.post("/api/auth/login", async (req, res) => {
   try {
-    const login = String(req.body.login || "").trim().toLowerCase();
-    const result = await query("SELECT * FROM users WHERE lower(email)=$1 OR lower(username)=$1", [login]);
+    const username = String(req.body.username || req.body.login || "").trim().toLowerCase();
+    const password = String(req.body.password || "");
+    if (!username || !password) return res.status(400).json({ error: "Введи ник и пароль" });
+    const result = await query("SELECT * FROM users WHERE lower(username)=$1", [username]);
     const u = result.rows[0];
-    if (!u || !(await bcrypt.compare(String(req.body.password || ""), u.password_hash))) return res.status(401).json({ error: "Неверный логин или пароль" });
-    if (!u.email_verified) return res.status(403).json({ error: "Сначала подтверди электронную почту." });
+    if (!u || !(await bcrypt.compare(password, u.password_hash))) return res.status(401).json({ error: "Неверный ник или пароль" });
     const user = safeUser(u);
     res.json({ token: jwt.sign(user, JWT_SECRET, { expiresIn: "30d" }), user });
-  } catch { res.status(503).json({ error: "База данных ещё не подключена" }); }
+  } catch { res.status(503).json({ error: "База данных недоступна" }); }
 });
 app.get("/api/me", auth, async (req, res) => {
   try { const r = await query("SELECT id,username,avatar,status FROM users WHERE id=$1", [req.user.id]); if (!r.rows[0]) return res.status(404).json({error:"Аккаунт не найден"}); res.json({user:safeUser(r.rows[0])}); }
