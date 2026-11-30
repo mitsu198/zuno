@@ -11,7 +11,10 @@
   <section class="voice-panel">
     <header class="voice-panel-head"><div><div class="eyebrow">ZUNO VOICE</div><h2 id="voiceRoomTitle">Голосовая комната</h2><p id="voiceRoomStatus">Ты подключён к комнате</p></div><button id="voiceClose" class="icon-btn" title="Свернуть">×</button></header>
     <div id="voiceParticipants" class="voice-participants"></div>
-    <div class="voice-controls"><button id="voiceMute" class="voice-control">🎙 Микрофон</button><button id="voiceLeave" class="voice-control leave">Выйти из комнаты</button></div>
+    <div id="voiceScreenTiles" class="voice-screen-tiles">
+      <div id="voice-screen-self" class="voice-screen-tile hidden"><video autoplay muted playsinline></video><span>Твой экран</span></div>
+    </div>
+    <div class="voice-controls"><button id="voiceMute" class="voice-control">🎙 Микрофон</button><button id="voiceScreenShare" class="voice-control screen-share">▣ Показать экран</button><button id="voiceLeave" class="voice-control leave">Выйти из комнаты</button></div>
   </section>
 </div>
 <div class="call-overlay hidden" id="callOverlay">
