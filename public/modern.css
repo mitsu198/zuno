@@ -201,3 +201,8 @@ button:focus-visible,input:focus-visible{outline:2px solid #a89cff;outline-offse
 :root[data-theme="light"] .search-result{background:#f5f6fb;color:#202437;border-color:#e4e6ef}
 :root[data-theme="light"] .search-result span{color:#6f778b}
 @media(max-width:680px){.top-actions #searchButton{display:grid;place-items:center;width:34px;height:34px}}
+
+.message-reply-preview{max-width:min(100%,520px);margin:0 0 7px;padding:6px 9px;border-left:2px solid #9a8cff;border-radius:0 7px 7px 0;background:#ffffff08;color:#aeb5c9;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.message-actions button[title="Ответить"]{color:#a99cff}
+:root[data-theme="light"] .message-reply-preview{background:#eeedfa;color:#667087}
+@media(max-width:680px){.message-reply-preview{max-width:100%;font-size:10px}}
