@@ -29,11 +29,59 @@ const api = async (url, options={}) => {
 function toast(text){const el=$("#toast");el.textContent=text;el.classList.add("show");setTimeout(()=>el.classList.remove("show"),2600)}
 function initials(s="Z"){return s.slice(0,1).toUpperCase()}
 function closeMobileSidebar(){document.body.classList.remove("mobile-sidebar-open");$("#mobileSidebarBackdrop")?.classList.add("hidden")}
+function applyAvatar(el,url){
+  if(!el)return;
+  if(url){el.textContent="";el.style.backgroundImage="url('"+url+"')";el.classList.add("has-image")}
+  else{el.style.backgroundImage="";el.textContent=initials(state.user?.username||"Z");el.classList.remove("has-image")}
+}
+function readFileAsDataURL(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file)})}
+async function imageAsDataURL(file){
+  if(file.type==="image/gif"){if(file.size>300000)throw new Error("GIF должен быть меньше 300 КБ");return readFileAsDataURL(file)}
+  if(!file.type.startsWith("image/"))throw new Error("Выбери изображение");
+  const bitmap=await createImageBitmap(file);let scale=Math.min(1,1400/Math.max(bitmap.width,bitmap.height));
+  const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");
+  for(let attempt=0;attempt<7;attempt++){
+    canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+    ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/webp",Math.max(.42,.82-attempt*.07)));
+    if(blob&&blob.size<=300000){bitmap.close();return readFileAsDataURL(blob)}
+    scale*=.82;
+  }
+  bitmap.close();throw new Error("Не удалось сжать изображение до 300 КБ");
+}
+function pickImage(kind){state.uploadKind=kind;$("#imageUploadInput").value="";$("#imageUploadInput").click()}
+$("#imageUploadInput").onchange=async()=>{
+  const file=$("#imageUploadInput").files?.[0];if(!file)return;
+  const kind=state.uploadKind||"message";
+  try{
+    toast("Подготавливаем изображение…");
+    const data_url=await imageAsDataURL(file);
+    const uploaded=await api("/api/media",{method:"POST",body:JSON.stringify({kind,data_url})});
+    if(kind==="avatar"||kind==="banner"){
+      state.user={...state.user,...uploaded.user};
+      applyAvatar($("#miniAvatar"),state.user.avatar);applyAvatar($("#profileAvatar"),state.user.avatar);
+      if(state.user.banner)$("#memberPanel").style.backgroundImage="linear-gradient(180deg,rgba(20,20,28,.25),#232428 190px),url('"+state.user.banner+"')";
+      toast(kind==="avatar"?"Аватар обновлён":"Обложка профиля обновлена");
+    }else{
+      const target=state.dmUser?"/api/dms/"+state.dmUser.id:"/api/channels/"+state.channel?.id+"/messages";
+      if(!state.dmUser&&!state.channel)throw new Error("Сначала открой чат");
+      const sent=await api(target,{method:"POST",body:JSON.stringify({content:"",media_id:uploaded.media_id})});
+      appendMessage({...sent.message,user:{username:state.user.username,avatar:state.user.avatar}});
+      toast("Изображение отправлено");
+    }
+  }catch(e){toast(e.message||"Не удалось загрузить изображение")}
+};
+function showImageLightbox(src){
+  const overlay=$("#imageLightbox"),img=$("#lightboxImage");img.src=src;overlay.classList.remove("hidden");
+}
+$("#imageLightbox").onclick=()=>$("#imageLightbox").classList.add("hidden");
 function showAuth(){$("#authView").classList.remove("hidden");$("#chatView").classList.add("hidden")}
 function showChat(){
   $("#authView").classList.add("hidden");$("#chatView").classList.remove("hidden");
   $("#profileName").textContent=state.user.username;$("#memberName").textContent=state.user.username;
   $("#miniAvatar").textContent=initials(state.user.username);$("#profileAvatar").textContent=initials(state.user.username);
+  applyAvatar($("#miniAvatar"),state.user.avatar);applyAvatar($("#profileAvatar"),state.user.avatar);
+  if(state.user.banner)$("#memberPanel").style.backgroundImage="linear-gradient(180deg,rgba(20,20,28,.25),#232428 190px),url('"+state.user.banner+"')";
 }
 function setMode(mode){
   state.mode=mode;$("#authForm").classList.remove("hidden");$("#switchAuth").classList.remove("hidden");
@@ -158,7 +206,7 @@ async function deleteMessage(messageId){
 function appendMessage(m){
   if($("#messageList").querySelector('[data-id="'+m.id+'"]'))return;
   const el=document.createElement("article");el.className="message";el.dataset.id=m.id;
-  const avatar=document.createElement("div");avatar.className="user-avatar";avatar.textContent=initials(m.user?.username||m.username||"Z");
+  const avatar=document.createElement("div");avatar.className="user-avatar";avatar.textContent=initials(m.user?.username||m.username||"Z");if(m.user?.avatar)applyAvatar(avatar,m.user.avatar);
   const body=document.createElement("div");body.className="message-body";
   const meta=document.createElement("div");meta.className="message-meta";
   const name=document.createElement("b");name.textContent=m.user?.username||m.username||"Участник";
@@ -166,7 +214,8 @@ function appendMessage(m){
   meta.append(name,time);
   if(m.edited_at){const edited=document.createElement("small");edited.className="message-edited";edited.textContent="изменено";meta.append(edited)}
   if(m.reply_to&&m.reply_content){const quote=document.createElement("div");quote.className="message-reply-preview";quote.textContent="↪ "+(m.reply_username||"Ответ")+" · "+m.reply_content;body.append(quote)}
-  const p=document.createElement("p");p.textContent=m.content;body.append(meta,p);
+  if(m.content){const p=document.createElement("p");p.textContent=m.content;body.append(meta,p)}else body.append(meta);
+  if(m.media_url){const image=document.createElement("img");image.className="message-image";image.src=m.media_url;image.alt="Изображение";image.loading="lazy";image.onclick=()=>showImageLightbox(m.media_url);body.append(image)}
   el.append(avatar,body);
   const own=String(m.user_id??m.sender_id)===String(state.user?.id);
   if(!state.dmUser){
@@ -190,6 +239,8 @@ function appendMessage(m){
   renderMessageReactions(el,m.reactions||[]);
   $("#messageList").append(el);$("#messageList").scrollTop=$("#messageList").scrollHeight;
 }
+$("#composerPlus").onclick=()=>pickImage("message");
+$("#miniAvatar").onclick=()=>pickImage("avatar");$("#profileAvatar").onclick=()=>pickImage("avatar");
 $("#messageForm").onsubmit=async e=>{
   e.preventDefault();const content=$("#messageInput").value.trim();if(!content||(!state.channel&&!state.dmUser))return;$("#messageInput").value="";
   try{
@@ -534,6 +585,7 @@ function applyTheme(theme){
   localStorage.setItem("zuno_theme",value);
 }
 async function openSettings(){
+  if(confirm("Загрузить обложку профиля?")){pickImage("banner");return}
   const bio=prompt("О себе (до 190 символов):",state.user?.bio||"");
   if(bio===null)return;
   const custom_status=prompt("Пользовательский статус (до 64 символов):",state.user?.custom_status||"");
