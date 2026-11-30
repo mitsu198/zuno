@@ -85,6 +85,61 @@ export default {
       return Response.json({ user: { ...safeUser(row), bio: row.bio, custom_status: row.custom_status, banner: row.banner }, preferences });
     }
 
+    const user = url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/auth/") ? await authenticate(request, env) : null;
+    if (url.pathname.startsWith("/api/") && !["/api/health"].includes(url.pathname) && !url.pathname.startsWith("/api/auth/") && !user) {
+      return Response.json({ error: "Нужно войти в аккаунт" }, { status: 401 });
+    }
+
+    if (url.pathname === "/api/communities" && request.method === "GET") {
+      const result = await env.DB.prepare("SELECT c.id,c.name,c.invite_code,m.role FROM communities c JOIN memberships m ON m.community_id=c.id WHERE m.user_id=? ORDER BY c.created_at").bind(user.id).all();
+      return Response.json({ communities: result.results });
+    }
+
+    if (url.pathname === "/api/communities" && request.method === "POST") {
+      const body = await request.json();
+      const name = String(body.name || "").trim().slice(0,64);
+      if (!name) return Response.json({ error: "Укажи название" }, { status: 400 });
+      const code = Array.from(crypto.getRandomValues(new Uint8Array(5)), b => b.toString(16).padStart(2,"0")).join("");
+      try {
+        const created = await env.DB.prepare("INSERT INTO communities(name,owner_id,invite_code) VALUES(?,?,?) RETURNING id,name,invite_code,owner_id,created_at").bind(name,user.id,code).first();
+        const channel = await env.DB.prepare("INSERT INTO channels(community_id,name,kind) VALUES(?,'общий','text') RETURNING id,name,kind,community_id").bind(created.id).first();
+        await env.DB.prepare("INSERT INTO memberships(user_id,community_id,role) VALUES(?,?,'owner')").bind(user.id,created.id).run();
+        return Response.json({ community: created, channel }, { status: 201 });
+      } catch {
+        return Response.json({ error: "Не удалось создать сообщество" }, { status: 503 });
+      }
+    }
+
+    if (url.pathname === "/api/communities/join" && request.method === "POST") {
+      const body = await request.json();
+      const code = String(body.code || "").trim();
+      const community = await env.DB.prepare("SELECT * FROM communities WHERE invite_code=?").bind(code).first();
+      if (!community) return Response.json({ error: "Приглашение не найдено" }, { status: 404 });
+      await env.DB.prepare("INSERT OR IGNORE INTO memberships(user_id,community_id) VALUES(?,?)").bind(user.id,community.id).run();
+      return Response.json({ community });
+    }
+
+    const channelsMatch = url.pathname.match(/^\/api\/communities\/(\d+)\/channels$/);
+    if (channelsMatch && request.method === "GET") {
+      const communityId = Number(channelsMatch[1]);
+      const member = await env.DB.prepare("SELECT 1 AS ok FROM memberships WHERE user_id=? AND community_id=?").bind(user.id,communityId).first();
+      if (!member) return Response.json({ error: "Нет доступа" }, { status: 403 });
+      const result = await env.DB.prepare("SELECT id,name,kind FROM channels WHERE community_id=? ORDER BY id").bind(communityId).all();
+      return Response.json({ channels: result.results });
+    }
+
+    if (channelsMatch && request.method === "POST") {
+      const communityId = Number(channelsMatch[1]);
+      const body = await request.json();
+      const name = String(body.name || "").trim();
+      if (!name || name.length > 48 || !/^[\\p{L}\\p{N}_-]+$/u.test(name)) return Response.json({ error: "Название канала должно содержать 1–48 букв, цифр, дефисов или подчёркиваний" }, { status: 400 });
+      const membership = await env.DB.prepare("SELECT role FROM memberships WHERE user_id=? AND community_id=?").bind(user.id,communityId).first();
+      if (!membership) return Response.json({ error: "Нет доступа к сообществу" }, { status: 403 });
+      if (!["owner","admin","moderator"].includes(membership.role)) return Response.json({ error: "Создавать каналы могут только владелец и модераторы" }, { status: 403 });
+      const channel = await env.DB.prepare("INSERT INTO channels(community_id,name,kind) VALUES(?,?,'text') RETURNING id,name,kind").bind(communityId,name).first();
+      return Response.json({ channel }, { status: 201 });
+    }
+
     if (url.pathname.startsWith("/realtime/")) {
       const room = url.pathname.slice("/realtime/".length);
       if (!room || room.length > 120) return new Response("Invalid room", { status: 400 });
