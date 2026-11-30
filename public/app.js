@@ -1,5 +1,5 @@
 const $ = s => document.querySelector(s);
-const state = { token: localStorage.getItem("zuno_token"), user: null, communities: [], community: null, channels: [], channel: null, dmUser: null, friendsMode: false, socket: null, call: null, mode: "login", voiceRoom: null, voiceStream: null, voicePeers: new Map(), voiceMembers: [], voiceAudioContext: null, voiceMeters: new Map(), voiceMeterFrame: null };
+const state = { token: localStorage.getItem("zuno_token"), user: null, communities: [], community: null, channels: [], channel: null, dmUser: null, friendsMode: false, socket: null, call: null, mode: "login", voiceRoom: null, voiceStream: null, voicePeers: new Map(), voiceScreenStream: null, voiceScreenSenders: new Map(), voiceMembers: [], voiceAudioContext: null, voiceMeters: new Map(), voiceMeterFrame: null };
 const api = async (url, options={}) => {
   const res = await fetch(url,{...options,headers:{"Content-Type":"application/json",...(state.token?{Authorization:"Bearer "+state.token}:{}),...(options.headers||{})}});
   const data = await res.json().catch(()=>({}));
@@ -173,8 +173,21 @@ function voicePeer(socketId){
   let pc=state.voicePeers.get(socketId);if(pc)return pc;
   pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"},{urls:"stun:stun1.l.google.com:19302"}]});pc.pendingVoiceIce=[];
   state.voiceStream?.getTracks().forEach(t=>pc.addTrack(t,state.voiceStream));
+  const screenTransceiver=pc.addTransceiver("video",{direction:"sendrecv"});
+  state.voiceScreenSenders.set(socketId,screenTransceiver.sender);
+  if(state.voiceScreenStream?.getVideoTracks()[0])screenTransceiver.sender.replaceTrack(state.voiceScreenStream.getVideoTracks()[0]).catch(e=>console.warn("Screen track attach failed",e));
   pc.onicecandidate=e=>{if(e.candidate)state.socket.emit("voice:signal",{toSocketId:socketId,payload:{candidate:e.candidate}})};
-  pc.ontrack=e=>{let audio=document.getElementById("voice-audio-"+socketId);if(!audio){audio=document.createElement("audio");audio.id="voice-audio-"+socketId;audio.autoplay=true;audio.playsInline=true;document.body.append(audio)}audio.srcObject=e.streams[0];attachVoiceMeter(e.streams[0],socketId);audio.play().catch(()=>{})};
+  pc.ontrack=e=>{
+    if(e.track.kind==="video"){
+      const tile=document.getElementById("voice-screen-"+socketId);
+      const video=tile?.querySelector("video");
+      if(video){video.srcObject=e.streams[0];video.play().catch(()=>{});tile.classList.remove("hidden")}
+      e.track.onmute=()=>tile?.classList.add("hidden");
+      e.track.onunmute=()=>tile?.classList.remove("hidden");
+      return;
+    }
+    let audio=document.getElementById("voice-audio-"+socketId);if(!audio){audio=document.createElement("audio");audio.id="voice-audio-"+socketId;audio.autoplay=true;audio.playsInline=true;document.body.append(audio)}audio.srcObject=e.streams[0];attachVoiceMeter(e.streams[0],socketId);audio.play().catch(()=>{})
+  };
   pc.onconnectionstatechange=()=>{if(["failed","closed"].includes(pc.connectionState)){pc.close();state.voicePeers.delete(socketId)}};
   state.voicePeers.set(socketId,pc);return pc;
 }
@@ -185,14 +198,46 @@ async function onVoiceSignal({fromSocketId,payload}){
   if(!state.voiceRoom)return;
   try{const pc=voicePeer(fromSocketId);if(payload.description){await pc.setRemoteDescription(payload.description);while(pc.pendingVoiceIce.length)await pc.addIceCandidate(pc.pendingVoiceIce.shift());if(payload.description.type==="offer"){const answer=await pc.createAnswer();await pc.setLocalDescription(answer);state.socket.emit("voice:signal",{toSocketId:fromSocketId,payload:{description:pc.localDescription}})}}else if(payload.candidate){if(pc.remoteDescription)await pc.addIceCandidate(payload.candidate);else pc.pendingVoiceIce.push(payload.candidate)}}catch(e){console.warn("Voice signaling failed",e)}
 }
+async function toggleVoiceScreenShare(){
+  if(!state.voiceRoom)return;
+  if(state.voiceScreenStream){stopVoiceScreenShare();return}
+  if(!navigator.mediaDevices?.getDisplayMedia)return toast("Демонстрация экрана недоступна в этом браузере");
+  try{
+    const stream=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:{ideal:15,max:30}},audio:false});
+    const track=stream.getVideoTracks()[0];
+    if(!track){stream.getTracks().forEach(t=>t.stop());return toast("Не удалось получить изображение экрана")}
+    state.voiceScreenStream=stream;
+    track.onended=()=>stopVoiceScreenShare();
+    for(const [socketId,sender] of state.voiceScreenSenders){
+      try{await sender.replaceTrack(track)}catch(e){console.warn("Could not share screen with",socketId,e)}
+    }
+    $("#voiceScreenShare").textContent="■ Остановить показ";
+    $("#voiceScreenShare").classList.add("sharing");
+    $("#voiceRoomStatus").textContent="Ты показываешь экран";
+    toast("Демонстрация экрана включена");
+  }catch(e){
+    if(e.name!=="NotAllowedError")toast("Не удалось начать демонстрацию экрана");
+  }
+}
+async function stopVoiceScreenShare(){
+  const stream=state.voiceScreenStream;if(!stream)return;
+  state.voiceScreenStream=null;
+  for(const sender of state.voiceScreenSenders.values()){
+    try{await sender.replaceTrack(null)}catch(e){console.warn("Could not stop screen track",e)}
+  }
+  stream.getTracks().forEach(t=>t.stop());
+  $("#voiceScreenShare").textContent="▣ Показать экран";
+  $("#voiceScreenShare").classList.remove("sharing");
+  if(state.voiceRoom)$("#voiceRoomStatus").textContent="Участников: "+(state.voiceMembers.length+1);
+}
 function leaveVoiceRoom(){
-  if(!state.voiceRoom)return;state.socket?.emit("voice:leave");
-  state.voicePeers.forEach(pc=>pc.close());state.voicePeers.clear();state.voiceMeters.forEach(m=>{try{m.source.disconnect()}catch{}});state.voiceMeters.clear();if(state.voiceMeterFrame)cancelAnimationFrame(state.voiceMeterFrame);state.voiceMeterFrame=null;if(state.voiceAudioContext){state.voiceAudioContext.close().catch(()=>{});state.voiceAudioContext=null};
+  if(!state.voiceRoom)return;stopVoiceScreenShare();state.socket?.emit("voice:leave");
+  state.voicePeers.forEach(pc=>pc.close());state.voicePeers.clear();state.voiceScreenSenders.clear();state.voiceMeters.forEach(m=>{try{m.source.disconnect()}catch{}});state.voiceMeters.clear();if(state.voiceMeterFrame)cancelAnimationFrame(state.voiceMeterFrame);state.voiceMeterFrame=null;if(state.voiceAudioContext){state.voiceAudioContext.close().catch(()=>{});state.voiceAudioContext=null};
   document.querySelectorAll('[id^="voice-audio-"]').forEach(a=>{a.srcObject=null;a.remove()});
   state.voiceStream?.getTracks().forEach(t=>t.stop());state.voiceStream=null;state.voiceRoom=null;state.voiceMembers=[];
   $("#voiceOverlay").classList.add("hidden");loadVoiceRooms();
 }
-$("#voiceLeave").onclick=leaveVoiceRoom;
+$("#voiceLeave").onclick=leaveVoiceRoom;$("#voiceScreenShare").onclick=toggleVoiceScreenShare;
 $("#voiceClose").onclick=()=>$("#voiceOverlay").classList.add("hidden");
 $("#voiceMute").onclick=()=>{const t=state.voiceStream?.getAudioTracks()[0];if(!t)return;t.enabled=!t.enabled;$("#voiceMute").classList.toggle("muted",!t.enabled);$("#voiceMute").textContent=t.enabled?"🎙 Микрофон включён":"🔇 Микрофон выключен"};
 
