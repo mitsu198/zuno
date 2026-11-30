@@ -396,6 +396,7 @@ io.on("connection", socket => {
     activeCalls.delete(callId);
   });
   socket.on("disconnect", () => {
+    if(socket.data.voiceRoom) socket.to("voice:"+socket.data.voiceRoom).emit("voice:user-left",{socketId:socket.id});
     const active=callForSocket(socket.id);
     if(active){const [id,call]=active;const peer=call.callerSocketId===socket.id?call.calleeSocketId:call.callerSocketId;io.to(peer).emit("call:ended",{callId:id});activeCalls.delete(id);}
   });
