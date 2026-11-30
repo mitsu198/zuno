@@ -60,7 +60,8 @@ $("#imageUploadInput").onchange=async()=>{
     if(kind==="avatar"||kind==="banner"){
       state.user={...state.user,...uploaded.user};
       applyAvatar($("#miniAvatar"),state.user.avatar);applyAvatar($("#profileAvatar"),state.user.avatar);
-      if(state.user.banner)$("#memberPanel").style.backgroundImage="linear-gradient(180deg,rgba(20,20,28,.25),#232428 190px),url('"+state.user.banner+"')";
+      paintProfileAvatar($("#profileCardAvatar"),state.user.avatar,state.user.username);
+      if(state.user.banner){$("#memberPanel").style.backgroundImage="linear-gradient(180deg,rgba(20,20,28,.25),#232428 190px),url('"+state.user.banner+"')";$("#profileCardBanner").style.backgroundImage="linear-gradient(180deg,#14141a22,#14141a88),url('"+state.user.banner+"')"}
       toast(kind==="avatar"?"Аватар обновлён":"Обложка профиля обновлена");
     }else{
       const target=state.dmUser?"/api/dms/"+state.dmUser.id:"/api/channels/"+state.channel?.id+"/messages";
