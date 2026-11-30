@@ -206,10 +206,10 @@ async function deleteMessage(messageId){
 function appendMessage(m){
   if($("#messageList").querySelector('[data-id="'+m.id+'"]'))return;
   const el=document.createElement("article");el.className="message";el.dataset.id=m.id;
-  const avatar=document.createElement("div");avatar.className="user-avatar";avatar.textContent=initials(m.user?.username||m.username||"Z");if(m.user?.avatar)applyAvatar(avatar,m.user.avatar);
+  const avatar=document.createElement("div");avatar.className="user-avatar";avatar.textContent=initials(m.user?.username||m.username||"Z");if(m.user?.avatar)applyAvatar(avatar,m.user.avatar);avatar.title="Открыть профиль";avatar.style.cursor="pointer";avatar.onclick=()=>openProfile(m.user?.id||m.user_id||m.sender_id);
   const body=document.createElement("div");body.className="message-body";
   const meta=document.createElement("div");meta.className="message-meta";
-  const name=document.createElement("b");name.textContent=m.user?.username||m.username||"Участник";
+  const name=document.createElement("b");name.textContent=m.user?.username||m.username||"Участник";name.title="Открыть профиль";name.onclick=()=>openProfile(m.user?.id||m.user_id||m.sender_id);
   const time=document.createElement("time");time.textContent=new Date(m.created_at||Date.now()).toLocaleString("ru-RU",{hour:"2-digit",minute:"2-digit"});
   meta.append(name,time);
   if(m.edited_at){const edited=document.createElement("small");edited.className="message-edited";edited.textContent="изменено";meta.append(edited)}
@@ -240,7 +240,7 @@ function appendMessage(m){
   $("#messageList").append(el);$("#messageList").scrollTop=$("#messageList").scrollHeight;
 }
 $("#composerPlus").onclick=()=>pickImage("message");
-$("#miniAvatar").onclick=()=>pickImage("avatar");$("#profileAvatar").onclick=()=>pickImage("avatar");
+$("#miniAvatar").onclick=()=>openProfile();$("#profileAvatar").onclick=()=>openProfile();
 $("#messageForm").onsubmit=async e=>{
   e.preventDefault();const content=$("#messageInput").value.trim();if(!content||(!state.channel&&!state.dmUser))return;$("#messageInput").value="";
   try{
@@ -584,23 +584,62 @@ function applyTheme(theme){
   document.documentElement.dataset.theme=value;
   localStorage.setItem("zuno_theme",value);
 }
-async function openSettings(){
-  if(confirm("Загрузить обложку профиля?")){pickImage("banner");return}
-  const bio=prompt("О себе (до 190 символов):",state.user?.bio||"");
-  if(bio===null)return;
-  const custom_status=prompt("Пользовательский статус (до 64 символов):",state.user?.custom_status||"");
-  if(custom_status===null)return;
-  const status=prompt("Статус: online / idle / dnd / invisible",state.user?.status||"online");
-  if(status===null)return;
-  try{
-    const d=await api("/api/me/profile",{method:"PATCH",body:JSON.stringify({bio,custom_status,status})});
-    state.user={...state.user,...d.user};
-    const light=confirm("Включить светлую тему? Нажми «Отмена», чтобы оставить тёмную.");
-    const selected=light?"light":"dark";applyTheme(selected);
-    await api("/api/me/preferences",{method:"PATCH",body:JSON.stringify({key:"theme",value:selected})});
-    toast("Профиль и настройки сохранены");
-  }catch(e){toast(e.message)}
+async function profileStatusLabel(status){
+  return ({online:"В сети",idle:"Не активен",dnd:"Не беспокоить",invisible:"Невидимый"})[status]||"Не в сети";
 }
+function paintProfileAvatar(el,url,username){
+  el.textContent=url?"":initials(username||"Z");
+  el.style.backgroundImage=url?"url('"+url+"')":"";
+}
+async function openProfile(userId=null){
+  const own=!userId||String(userId)===String(state.user.id);
+  try{
+    let p;
+    if(own){
+      const d=await api("/api/me");p={...d.user,...(d.user||{})};state.user={...state.user,...p};
+    }else{
+      const d=await api("/api/users/"+userId);p=d.profile;
+    }
+    const overlay=$("#profileOverlay");overlay.classList.remove("hidden");
+    $("#profileCardName").textContent=p.username||"Пользователь";
+    $("#profileCardHandle").textContent="@"+(p.username||"user");
+    $("#profileCardStatus").textContent=p.custom_status||"";
+    $("#profileCardBio").textContent=p.bio||"Пользователь пока ничего не рассказал о себе.";
+    $("#profileCardSince").textContent=p.created_at?new Date(p.created_at).toLocaleDateString("ru-RU",{day:"numeric",month:"long",year:"numeric"}):"Недавно";
+    $("#profileCardBanner").style.backgroundImage=p.banner?"linear-gradient(180deg,#14141a22,#14141a88),url('"+p.banner+"')":"";
+    paintProfileAvatar($("#profileCardAvatar"),p.avatar,p.username);
+    $("#profileStatusDot").dataset.status=p.status||"offline";
+    $("#profileStatusDot").className="profile-status-dot status-"+(p.status||"offline");
+    $("#profileAvatarEdit").classList.toggle("hidden",!own);
+    $("#profileBannerEdit").classList.toggle("hidden",!own);
+    $("#profileEditToggle").classList.toggle("hidden",!own);
+    $("#profileReadView").classList.remove("hidden");$("#profileEditPanel").classList.add("hidden");
+    if(own){
+      try{const f=await api("/api/friends");$("#profileFriendCount").textContent=String(f.friends.length)}catch{$("#profileFriendCount").textContent="—"}
+      $("#profileEditStatus").value=p.custom_status||"";
+      $("#profileEditBio").value=p.bio||"";
+      $("#profileEditPresence").value=p.status||"online";
+    }else $("#profileFriendCount").textContent="—";
+    $("#profileCardAvatar").onclick=()=>{if(own)pickImage("avatar")};
+    $("#profileBannerEdit").onclick=()=>pickImage("banner");
+    $("#profileAvatarEdit").onclick=()=>pickImage("avatar");
+    $("#profileEditToggle").onclick=()=>{$("#profileReadView").classList.add("hidden");$("#profileEditPanel").classList.remove("hidden")};
+    $("#profileEditCancel").onclick=()=>{$("#profileEditPanel").classList.add("hidden");$("#profileReadView").classList.remove("hidden")};
+  }catch(e){toast(e.message||"Не удалось открыть профиль")}
+}
+function closeProfile(){$("#profileOverlay").classList.add("hidden");$("#profileEditPanel").classList.add("hidden");$("#profileReadView").classList.remove("hidden")}
+$("#profileClose").onclick=closeProfile;$("#profileBackdrop").onclick=closeProfile;
+$("#profileEditPanel").onsubmit=async e=>{
+  e.preventDefault();
+  try{
+    const payload={bio:$("#profileEditBio").value.trim(),custom_status:$("#profileEditStatus").value.trim(),status:$("#profileEditPresence").value};
+    const d=await api("/api/me/profile",{method:"PATCH",body:JSON.stringify(payload)});
+    state.user={...state.user,...d.user};
+    toast("Профиль обновлён");await openProfile();
+  }catch(err){toast(err.message)}
+};
+function openSettings(){openProfile()}
+
 function openSearch(){
   $("#modal").classList.remove("hidden");
   $("#modalEyebrow").textContent="ПОИСК ZUNO";
