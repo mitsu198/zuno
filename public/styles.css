@@ -168,3 +168,92 @@
 .voice-control.screen-share:hover{background:#2d7953}
 .voice-control.screen-share.sharing{background:#d83c45}
 @media(max-width:600px){.voice-screen-tiles{grid-template-columns:1fr}.voice-screen-tile{aspect-ratio:16/10}.voice-controls{gap:7px}.voice-control.screen-share{order:0}}
+
+
+/* Premium voice room controls */
+.voice-controls{
+  align-items:center;
+  gap:12px;
+  padding:16px 14px 4px;
+  margin-top:18px;
+  border-top:1px solid #ffffff0d;
+}
+.voice-control{
+  position:relative;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:9px;
+  min-height:48px;
+  padding:0 20px;
+  border:1px solid #ffffff12;
+  border-radius:13px;
+  background:linear-gradient(180deg,#41444d 0%,#343740 100%);
+  color:#f2f3f5;
+  font:600 13px/1.1 inherit;
+  letter-spacing:.01em;
+  box-shadow:0 4px 12px #0002,inset 0 1px #ffffff0c;
+  cursor:pointer;
+  transition:transform .16s ease,border-color .16s ease,background .16s ease,box-shadow .16s ease,filter .16s ease;
+}
+.voice-control:hover{
+  transform:translateY(-2px);
+  border-color:#ffffff30;
+  background:linear-gradient(180deg,#50545f 0%,#3b3f49 100%);
+  box-shadow:0 8px 20px #0004,inset 0 1px #ffffff12;
+}
+.voice-control:active{transform:translateY(0) scale(.98)}
+.voice-control:focus-visible{outline:3px solid #8ea1ff;outline-offset:3px}
+.voice-control::before{
+  display:inline-grid;
+  place-items:center;
+  width:25px;height:25px;
+  border-radius:8px;
+  background:#ffffff12;
+  font-size:14px;
+}
+#voiceMute::before{content:"🎙"}
+#voiceScreenShare::before{content:"▣";font-size:17px}
+#voiceLeave::before{content:"↗";font-size:18px;transform:rotate(135deg)}
+.voice-control.muted{
+  border-color:#f05b6755;
+  background:linear-gradient(180deg,#a93d49 0%,#852e3a 100%);
+  color:#fff;
+  box-shadow:0 5px 16px #b83d4b35,inset 0 1px #ffffff18;
+}
+.voice-control.muted::before{content:"🔇";background:#ffffff18}
+.voice-control.screen-share{
+  border-color:#39c98255;
+  background:linear-gradient(180deg,#23885a 0%,#176b48 100%);
+  color:#fff;
+  box-shadow:0 5px 18px #1f9e6530,inset 0 1px #ffffff20;
+}
+.voice-control.screen-share::before{background:#ffffff20}
+.voice-control.screen-share:hover{
+  border-color:#65e8a7;
+  background:linear-gradient(180deg,#2aa36c 0%,#1b8055 100%);
+  box-shadow:0 8px 22px #1f9e6545,inset 0 1px #ffffff25;
+}
+.voice-control.screen-share.sharing{
+  border-color:#f16a75aa;
+  background:linear-gradient(180deg,#c64a56 0%,#9f3442 100%);
+  box-shadow:0 5px 18px #b83d4b35,inset 0 1px #ffffff20;
+}
+.voice-control.screen-share.sharing::before{content:"■";font-size:11px}
+.voice-control.leave{
+  border-color:#e35a6655;
+  background:linear-gradient(180deg,#a83b48 0%,#812d39 100%);
+  color:#fff;
+  box-shadow:0 5px 16px #b83d4b25,inset 0 1px #ffffff18;
+}
+.voice-control.leave:hover{
+  border-color:#ff8490;
+  background:linear-gradient(180deg,#c44b58 0%,#9b3441 100%);
+  box-shadow:0 8px 22px #b83d4b45;
+}
+@media(max-width:600px){
+  .voice-controls{display:grid;grid-template-columns:1fr 1fr;gap:9px;padding:14px 0 0}
+  .voice-control{min-height:47px;padding:0 10px;font-size:12px;border-radius:12px}
+  .voice-control.leave{grid-column:1/-1}
+}
+@media(prefers-reduced-motion:reduce){.voice-control{transition:none}}
