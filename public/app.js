@@ -39,6 +39,7 @@ $("#authForm").onsubmit=async e=>{
 };
 setMode("login");
 async function bootChat(){
+  try{const me=await api("/api/me");state.user=me.user;state.preferences=me.preferences||{};applyTheme(state.preferences.theme||localStorage.getItem("zuno_theme")||"dark")}catch(e){console.warn("Profile settings unavailable",e.message)}
   showChat();
   try{
     const d=await api("/api/communities");state.communities=d.communities;renderCommunities();
