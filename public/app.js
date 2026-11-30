@@ -175,7 +175,7 @@ function makePeerConnection(){
   c.localStream.getTracks().forEach(track=>c.pc.addTrack(track,c.localStream));
   c.pc.onicecandidate=e=>{if(e.candidate)state.socket.emit("call:signal",{callId:c.callId,payload:{candidate:e.candidate}})};
   c.pc.ontrack=e=>{
-    c.remoteStream=e.streams[0];$("#remoteVideo").srcObject=c.remoteStream;$("#remoteAudio").srcObject=c.remoteStream;
+    c.remoteStream=e.streams[0];$("#remoteVideo").srcObject=c.remoteStream;$("#remoteAudio").srcObject=c.remoteStream;$("#callVideoStage").classList.add("has-remote");
     $("#callStatus").textContent="На связи";
   };
   c.pc.onconnectionstatechange=()=>{
@@ -232,7 +232,7 @@ function finishCall(message="",notify=true){
   if(notify&&c.callId)state.socket?.emit("call:end",{callId:c.callId});
   if(c.localStream)c.localStream.getTracks().forEach(t=>t.stop());
   if(c.pc)c.pc.close();
-  $("#localVideo").srcObject=null;$("#remoteVideo").srcObject=null;$("#remoteAudio").srcObject=null;
+  $("#localVideo").srcObject=null;$("#remoteVideo").srcObject=null;$("#remoteAudio").srcObject=null;$("#callVideoStage").classList.remove("has-remote");
   $("#callMute").classList.remove("muted");$("#callCamera").classList.remove("muted");
   state.call=null;hideCallOverlay();if(message)toast(message);
 }
