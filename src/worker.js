@@ -403,6 +403,10 @@ class ZunoRealtimeRoom {
     this.state = state;
     this.env = env;
     this.calls = new Map();
+    this.ready = this.state.blockConcurrencyWhile(async () => {
+      const stored = await this.state.storage.list({ prefix: "call:" });
+      for (const [key, value] of stored) this.calls.set(key.slice(5), value);
+    });
   }
 
   send(socket, event, data = {}) {
@@ -447,6 +451,7 @@ class ZunoRealtimeRoom {
   }
 
   async webSocketMessage(socket, raw) {
+    await this.ready;
     if (typeof raw !== "string" || raw.length > 12000) return;
     let packet;
     try { packet = JSON.parse(raw); } catch { return; }
@@ -496,7 +501,9 @@ class ZunoRealtimeRoom {
       const target=this.peers().find(p=>this.attachment(p).userId===toUserId && ![...this.calls.values()].some(c=>c.callerSocketId===this.attachment(p).id||c.calleeSocketId===this.attachment(p).id));
       if (!target) return this.send(socket,"call:error",{message:"Друг сейчас не в сети или занят"});
       const targetData=this.attachment(target), callId=crypto.randomUUID().replace(/-/g,"");
-      this.calls.set(callId,{callerSocketId:own.id,calleeSocketId:targetData.id,mode,callerUserId:own.userId,calleeUserId:toUserId});
+      const call = {callerSocketId:own.id,calleeSocketId:targetData.id,mode,callerUserId:own.userId,calleeUserId:toUserId};
+      this.calls.set(callId,call);
+      await this.state.storage.put("call:"+callId,call);
       this.send(target,"call:incoming",{callId,mode,from:{id:own.userId,username:own.username}});
       return this.send(socket,"call:ringing",{callId,mode,toUserId});
     }
@@ -505,7 +512,9 @@ class ZunoRealtimeRoom {
       const callId=String(data.callId || ""), call=this.calls.get(callId);
       if (!call) return;
       if (event==="call:accept" && call.calleeSocketId===own.id) {
-        call.accepted=true; this.send(socket,"call:accepted",{callId,role:"callee",mode:call.mode});
+        call.accepted=true;
+        await this.state.storage.put("call:"+callId,call);
+        this.send(socket,"call:accepted",{callId,role:"callee",mode:call.mode});
         const peer=this.peers().find(p=>this.attachment(p).id===call.callerSocketId);
         if(peer)this.send(peer,"call:accepted",{callId,role:"caller",mode:call.mode});
       } else if (event==="call:signal" && call.accepted && (call.callerSocketId===own.id||call.calleeSocketId===own.id)) {
@@ -516,11 +525,13 @@ class ZunoRealtimeRoom {
         const peer=this.peers().find(p=>this.attachment(p).id===call.callerSocketId);
         if(peer)this.send(peer,"call:rejected",{callId});
         this.calls.delete(callId);
+        await this.state.storage.delete("call:"+callId);
       } else if (event==="call:end" && (call.callerSocketId===own.id||call.calleeSocketId===own.id)) {
         const peerId=call.callerSocketId===own.id?call.calleeSocketId:call.callerSocketId;
         const peer=this.peers().find(p=>this.attachment(p).id===peerId);
         if(peer)this.send(peer,"call:ended",{callId});
         this.calls.delete(callId);
+        await this.state.storage.delete("call:"+callId);
       }
     }
   }
@@ -533,6 +544,7 @@ class ZunoRealtimeRoom {
   }
 
   async webSocketClose(socket) {
+    await this.ready;
     const own=this.attachment(socket);
     this.leaveVoice(socket,own);
     for(const [id,call] of this.calls) {
@@ -541,6 +553,7 @@ class ZunoRealtimeRoom {
         const peer=this.peers().find(p=>this.attachment(p).id===peerId);
         if(peer)this.send(peer,"call:ended",{callId:id});
         this.calls.delete(id);
+        await this.state.storage.delete("call:"+id);
       }
     }
   }
