@@ -307,6 +307,29 @@ app.post("/api/communities/:id/voice-rooms", auth, async (req,res) => {
     res.status(201).json({room:r.rows[0]});
   } catch { res.status(503).json({error:"Не удалось создать комнату"}); }
 });
+
+app.get("/api/voice/token/:roomId", auth, async (req,res) => {
+  const keyId=process.env.METERED_KEY_ID;
+  const secret=process.env.METERED_SECRET;
+  if(!keyId||!secret) return res.status(503).json({error:"Metered не настроен на сервере"});
+  try {
+    const room=await query("SELECT r.id,r.community_id FROM voice_rooms r JOIN memberships m ON m.community_id=r.community_id WHERE r.id=$1 AND m.user_id=$2",[req.params.roomId,req.user.id]);
+    if(!room.rowCount) return res.status(403).json({error:"Нет доступа к голосовой комнате"});
+    const channel="zuno-voice-room-"+String(room.rows[0].id);
+    const token=jwt.sign({
+      sub:String(req.user.id),
+      channels:[channel],
+      permissions:["publish","subscribe","presence","send"],
+      peerMetadata:{username:req.user.username,avatarUrl:req.user.avatar||null},
+      exp:Math.floor(Date.now()/1000)+3600
+    },secret,{algorithm:"HS256",header:{alg:"HS256",kid:keyId}});
+    res.json({token,channel});
+  } catch(e) {
+    console.error("Metered token error:",e.message);
+    res.status(503).json({error:"Не удалось подготовить подключение к голосовой комнате"});
+  }
+});
+
 io.use((socket,next) => {
   try { socket.user = jwt.verify(socket.handshake.auth?.token || "", JWT_SECRET); next(); }
   catch { next(new Error("unauthorized")); }
