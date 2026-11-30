@@ -54,11 +54,6 @@ async function bootChat(){
     state.socket.on("call:rejected",()=>finishCall("Друг отклонил вызов",false));
     state.socket.on("call:ended",()=>finishCall("Звонок завершён",false));
     state.socket.on("call:error",d=>{toast(d.message||"Ошибка звонка");if(state.call&&!state.call.callId)finishCall("",false)});
-    state.socket.on("voice:members",onVoiceMembers);
-    state.socket.on("voice:user-joined",onVoiceUserJoined);
-    state.socket.on("voice:user-left",onVoiceUserLeft);
-    state.socket.on("voice:signal",onVoiceSignal);
-    state.socket.on("voice:error",d=>{toast(d.message||"Ошибка голосовой комнаты");if(state.voiceRoom&&!state.voiceMembers.length&&!state.voicePeers.size)leaveVoiceRoom()});
 
   }catch(e){toast(e.message)}
 }
@@ -130,25 +125,19 @@ $("#addVoiceRoom").onclick=async()=>{
   try{await api("/api/communities/"+state.community.id+"/voice-rooms",{method:"POST",body:JSON.stringify({name:name.trim()})});await loadVoiceRooms();toast("Голосовая комната создана")}
   catch(e){toast(e.message)}
 };
-async function joinVoiceRoom(room){
-  if(state.voiceRoom){if(state.voiceRoom.id===String(room.id)){$("#voiceOverlay").classList.remove("hidden");return}return toast("Сначала выйди из текущей голосовой комнаты")};
-  if(!state.socket?.connected)return toast("Подключаемся к серверу. Попробуй ещё раз");
-  if(!navigator.mediaDevices?.getUserMedia)return toast("Браузер не поддерживает голосовые комнаты");
-  try{
-    state.voiceStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
-    state.voiceRoom={id:String(room.id),name:room.name};state.voiceMembers=[];attachVoiceMeter(state.voiceStream,"self");
-    $("#voiceRoomTitle").textContent=room.name;$("#voiceRoomStatus").textContent="Подключаемся…";
-    $("#voiceOverlay").classList.remove("hidden");$("#voiceMute").classList.remove("muted");$("#voiceMute").textContent="🎙 Микрофон включён";
-    state.socket.emit("voice:join",{roomId:room.id});await loadVoiceRooms();
-  }catch(e){state.voiceStream?.getTracks().forEach(t=>t.stop());state.voiceStream=null;state.voiceRoom=null;toast("Разреши доступ к микрофону, чтобы войти в комнату")}
-}
 function renderVoiceMembers(){
   const wrap=$("#voiceParticipants");if(!wrap)return;wrap.innerHTML="";
-  const members=[{socketId:state.socket?.id,userId:state.user?.id,username:state.user?.username,self:true},...state.voiceMembers];
-  members.forEach(m=>{const card=document.createElement("div");card.className="voice-participant";card.dataset.voiceUser=m.self?"self":m.socketId;const av=document.createElement("span");av.className="user-avatar";av.textContent=initials(m.username||"Z");const name=document.createElement("small");name.textContent=(m.username||"Участник")+(m.self?" (ты)":"");card.append(av,name);wrap.append(card);if(state.voiceMeters.get(m.self?"self":m.socketId)?.speaking)card.classList.add("speaking")});
-  $("#voiceRoomStatus").textContent="Участников: "+members.length;loadVoiceRooms();
+  const members=[{peerId:"self",username:state.user?.username,self:true},...state.voiceMembers];
+  members.forEach(m=>{
+    const card=document.createElement("div");card.className="voice-participant";card.dataset.voiceUser=m.self?"self":m.peerId;
+    const av=document.createElement("span");av.className="user-avatar";av.textContent=initials(m.username||"Z");
+    const name=document.createElement("small");name.textContent=(m.username||"Участник")+(m.self?" (ты)":"");
+    card.append(av,name);wrap.append(card);
+    if(state.voiceMeters.get(m.self?"self":m.peerId)?.speaking)card.classList.add("speaking");
+  });
+  $("#voiceRoomStatus").textContent="Участников: "+members.length;
+  loadVoiceRooms();
 }
-
 function startVoiceMeterLoop(){
  if(state.voiceMeterFrame)return;
  const tick=()=>{state.voiceMeterFrame=null;for(const [id,meter] of state.voiceMeters){const samples=new Uint8Array(meter.analyser.fftSize);meter.analyser.getByteTimeDomainData(samples);let sum=0;for(let i=0;i<samples.length;i++){const v=(samples[i]-128)/128;sum+=v*v}const speaking=Math.sqrt(sum/samples.length)>0.035;if(speaking!==meter.speaking){meter.speaking=speaking;const card=document.querySelector('[data-voice-user="'+CSS.escape(id)+'"]');if(card)card.classList.toggle("speaking",speaking)}}if(state.voiceRoom&&state.voiceMeters.size)state.voiceMeterFrame=requestAnimationFrame(tick)};
@@ -157,98 +146,99 @@ function startVoiceMeterLoop(){
 function attachVoiceMeter(stream,id){
  try{if(!state.voiceAudioContext)state.voiceAudioContext=new(window.AudioContext||window.webkitAudioContext)();if(state.voiceAudioContext.state==="suspended")state.voiceAudioContext.resume().catch(()=>{});const source=state.voiceAudioContext.createMediaStreamSource(stream);const analyser=state.voiceAudioContext.createAnalyser();analyser.fftSize=512;analyser.smoothingTimeConstant=.72;source.connect(analyser);state.voiceMeters.set(id,{source,analyser,speaking:false});startVoiceMeterLoop()}catch(e){console.warn("Voice activity meter unavailable",e)}
 }
-function onVoiceMembers(data){
-  if(!state.voiceRoom||String(data.roomId)!==state.voiceRoom.id)return;
-  state.voiceMembers=data.members||[];renderVoiceMembers();state.voiceMembers.forEach(m=>createVoiceOffer(m.socketId));
-}
-function onVoiceUserJoined(m){
-  if(!state.voiceRoom)return;
-  if(!state.voiceMembers.some(x=>x.socketId===m.socketId))state.voiceMembers.push(m);
+function attachMeteredRemote(remote){
+  const peerId=String(remote.id);
+  const meta=remote.metadata||{};
+  if(!state.voiceMembers.some(m=>m.peerId===peerId))state.voiceMembers.push({peerId,username:meta.username||"Участник"});
   renderVoiceMembers();
-}
-function onVoiceUserLeft({socketId}){
-  const pc=state.voicePeers.get(socketId);if(pc){pc.close();state.voicePeers.delete(socketId)}state.voiceScreenSenders.delete(socketId);document.getElementById("voice-screen-"+socketId)?.remove();
-  state.voiceMembers=state.voiceMembers.filter(m=>m.socketId!==socketId);renderVoiceMembers();
-}
-function voicePeer(socketId){
-  let pc=state.voicePeers.get(socketId);if(pc)return pc;
-  pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"},{urls:"stun:stun1.l.google.com:19302"}]});pc.pendingVoiceIce=[];
-  state.voiceStream?.getTracks().forEach(t=>pc.addTrack(t,state.voiceStream));
-  const screenTransceiver=pc.addTransceiver("video",{direction:"sendrecv"});
-  state.voiceScreenSenders.set(socketId,screenTransceiver.sender);
-  if(state.voiceScreenStream?.getVideoTracks()[0])screenTransceiver.sender.replaceTrack(state.voiceScreenStream.getVideoTracks()[0]).catch(e=>console.warn("Screen track attach failed",e));
-  pc.onicecandidate=e=>{if(e.candidate)state.socket.emit("voice:signal",{toSocketId:socketId,payload:{candidate:e.candidate}})};
-  pc.ontrack=e=>{
-    if(e.track.kind==="video"){
-      let tile=document.getElementById("voice-screen-"+socketId);
-      if(!tile){
-        tile=document.createElement("div");tile.id="voice-screen-"+socketId;tile.className="voice-screen-tile hidden";
-        const video=document.createElement("video");video.autoplay=true;video.playsInline=true;
-        const label=document.createElement("span");label.textContent="Экран участника";
-        tile.append(video,label);$("#voiceScreenTiles").append(tile);
-      }
-      const video=tile.querySelector("video");
-      if(video){video.srcObject=e.streams?.[0]||new MediaStream([e.track]);video.play().catch(()=>{});tile.classList.remove("hidden")}
-      e.track.onmute=()=>tile?.classList.add("hidden");
-      e.track.onunmute=()=>tile?.classList.remove("hidden");
-      return;
+  remote.on("stream-added",({stream,metadata})=>{
+    if(metadata?.role==="screen"){
+      let tile=document.getElementById("voice-screen-"+peerId);
+      if(!tile){tile=document.createElement("div");tile.id="voice-screen-"+peerId;tile.className="voice-screen-tile";const video=document.createElement("video");video.autoplay=true;video.playsInline=true;const label=document.createElement("span");label.textContent=(meta.username||"Участник")+" · экран";tile.append(video,label);$("#voiceScreenTiles").append(tile)}
+      const video=tile.querySelector("video");video.srcObject=stream;video.play().catch(()=>{});
+    }else{
+      let audio=document.getElementById("voice-audio-"+peerId);
+      if(!audio){audio=document.createElement("audio");audio.id="voice-audio-"+peerId;audio.autoplay=true;audio.playsInline=true;document.body.append(audio)}
+      audio.srcObject=stream;audio.play().catch(()=>{});attachVoiceMeter(stream,peerId);
     }
-    let audio=document.getElementById("voice-audio-"+socketId);if(!audio){audio=document.createElement("audio");audio.id="voice-audio-"+socketId;audio.autoplay=true;audio.playsInline=true;document.body.append(audio)}audio.srcObject=e.streams[0];attachVoiceMeter(e.streams[0],socketId);audio.play().catch(()=>{})
-  };
-  pc.onconnectionstatechange=()=>{if(["failed","closed"].includes(pc.connectionState)){pc.close();state.voicePeers.delete(socketId)}};
-  state.voicePeers.set(socketId,pc);return pc;
+  });
+  remote.on("stream-removed",({stream,metadata})=>{
+    if(metadata?.role==="screen")document.getElementById("voice-screen-"+peerId)?.remove();
+    else {const audio=document.getElementById("voice-audio-"+peerId);if(audio){audio.srcObject=null;audio.remove()}}
+    const meter=state.voiceMeters.get(peerId);if(meter){try{meter.source.disconnect()}catch{}state.voiceMeters.delete(peerId)}
+  });
 }
-async function createVoiceOffer(socketId){
-  try{const pc=voicePeer(socketId);const offer=await pc.createOffer();await pc.setLocalDescription(offer);state.socket.emit("voice:signal",{toSocketId:socketId,payload:{description:pc.localDescription}})}catch(e){console.warn("Voice offer failed",e)}
-}
-async function onVoiceSignal({fromSocketId,payload}){
-  if(!state.voiceRoom)return;
-  try{const pc=voicePeer(fromSocketId);if(payload.description){await pc.setRemoteDescription(payload.description);while(pc.pendingVoiceIce.length)await pc.addIceCandidate(pc.pendingVoiceIce.shift());if(payload.description.type==="offer"){const answer=await pc.createAnswer();await pc.setLocalDescription(answer);state.socket.emit("voice:signal",{toSocketId:fromSocketId,payload:{description:pc.localDescription}})}}else if(payload.candidate){if(pc.remoteDescription)await pc.addIceCandidate(payload.candidate);else pc.pendingVoiceIce.push(payload.candidate)}}catch(e){console.warn("Voice signaling failed",e)}
+async function joinVoiceRoom(room){
+  if(state.voiceRoom){if(state.voiceRoom.id===String(room.id)){$("#voiceOverlay").classList.remove("hidden");return}return toast("Сначала выйди из текущей голосовой комнаты")};
+  if(!navigator.mediaDevices?.getUserMedia)return toast("Браузер не поддерживает голосовые комнаты");
+  if(!window.MeteredPeer?.MeteredPeer)return toast("Не удалось загрузить модуль звонков. Обнови страницу");
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
+    state.voiceStream=stream;state.voiceRoom={id:String(room.id),name:room.name};state.voiceMembers=[];
+    attachVoiceMeter(stream,"self");
+    $("#voiceRoomTitle").textContent=room.name;$("#voiceRoomStatus").textContent="Подключаемся…";
+    $("#voiceOverlay").classList.remove("hidden");$("#voiceMute").classList.remove("muted");$("#voiceMute").textContent="🎙 Микрофон включён";
+    const peer=new window.MeteredPeer.MeteredPeer({tokenProvider:async()=>{const d=await api("/api/voice/token/"+encodeURIComponent(room.id));return d.token}});
+    state.meteredVoicePeer=peer;
+    peer.on("peer-joined",({peer:remote})=>attachMeteredRemote(remote));
+    peer.on("peer-left",({peer:remote})=>{
+      const id=String(remote.id);state.voiceMembers=state.voiceMembers.filter(m=>m.peerId!==id);
+      document.getElementById("voice-audio-"+id)?.remove();document.getElementById("voice-screen-"+id)?.remove();
+      const meter=state.voiceMeters.get(id);if(meter){try{meter.source.disconnect()}catch{}state.voiceMeters.delete(id)}
+      renderVoiceMembers();
+    });
+    peer.on("state-change",({to})=>{if(state.voiceRoom)$("#voiceRoomStatus").textContent=to==="joined"?"На связи · "+(state.voiceMembers.length+1)+" участников":to==="reconnecting"?"Переподключаемся…":"Подключаемся…"});
+    peer.addStream(stream,{role:"voice",label:"microphone"});
+    const tokenData=await api("/api/voice/token/"+encodeURIComponent(room.id));
+    await peer.join(tokenData.channel);
+    renderVoiceMembers();toast("Ты подключился к голосовой комнате");
+  }catch(e){
+    console.error("Metered voice join failed",e);
+    try{await state.meteredVoicePeer?.close()}catch{}
+    state.meteredVoicePeer=null;state.voiceStream?.getTracks().forEach(t=>t.stop());state.voiceStream=null;state.voiceRoom=null;
+    $("#voiceOverlay").classList.add("hidden");
+    toast(e.message||"Не удалось подключиться к голосовой комнате");
+  }
 }
 async function toggleVoiceScreenShare(){
-  if(!state.voiceRoom)return;
+  if(!state.voiceRoom||!state.meteredVoicePeer)return;
   if(state.voiceScreenStream){stopVoiceScreenShare();return}
-  if(!navigator.mediaDevices?.getDisplayMedia)return toast("Демонстрация экрана недоступна в этом браузере");
+  if(!navigator.mediaDevices?.getDisplayMedia)return toast("Демонстрация экрана недоступна в этом браузере. На iPhone Safari эта функция ограничена");
   try{
     const stream=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:{ideal:15,max:30}},audio:false});
-    const track=stream.getVideoTracks()[0];
-    if(!track){stream.getTracks().forEach(t=>t.stop());return toast("Не удалось получить изображение экрана")}
-    state.voiceScreenStream=stream;
+    const track=stream.getVideoTracks()[0];if(!track){stream.getTracks().forEach(t=>t.stop());return toast("Не удалось получить изображение экрана")}
+    state.voiceScreenStream=stream;state.meteredVoicePeer.addStream(stream,{role:"screen",label:"shared screen"});
     const selfTile=$("#voice-screen-self");selfTile.querySelector("video").srcObject=stream;selfTile.classList.remove("hidden");
     track.onended=()=>stopVoiceScreenShare();
-    for(const [socketId,sender] of state.voiceScreenSenders){
-      try{await sender.replaceTrack(track)}catch(e){console.warn("Could not share screen with",socketId,e)}
-    }
-    $("#voiceScreenShare").textContent="■ Остановить показ";
-    $("#voiceScreenShare").classList.add("sharing");
-    $("#voiceRoomStatus").textContent="Ты показываешь экран";
-    toast("Демонстрация экрана включена");
-  }catch(e){
-    if(e.name!=="NotAllowedError")toast("Не удалось начать демонстрацию экрана");
-  }
+    $("#voiceScreenShare").textContent="■ Остановить показ";$("#voiceScreenShare").classList.add("sharing");
+    $("#voiceRoomStatus").textContent="Ты показываешь экран";toast("Демонстрация экрана включена");
+  }catch(e){if(e.name!=="NotAllowedError")toast("Не удалось начать демонстрацию экрана: "+e.message)}
 }
-async function stopVoiceScreenShare(){
+function stopVoiceScreenShare(){
   const stream=state.voiceScreenStream;if(!stream)return;
-  state.voiceScreenStream=null;
-  for(const sender of state.voiceScreenSenders.values()){
-    try{await sender.replaceTrack(null)}catch(e){console.warn("Could not stop screen track",e)}
-  }
-  stream.getTracks().forEach(t=>t.stop());
+  try{state.meteredVoicePeer?.removeStream(stream)}catch{}
+  stream.getTracks().forEach(t=>t.stop());state.voiceScreenStream=null;
   const selfTile=$("#voice-screen-self");selfTile.querySelector("video").srcObject=null;selfTile.classList.add("hidden");
-  $("#voiceScreenShare").textContent="▣ Показать экран";
-  $("#voiceScreenShare").classList.remove("sharing");
+  $("#voiceScreenShare").textContent="▣ Показать экран";$("#voiceScreenShare").classList.remove("sharing");
   if(state.voiceRoom)$("#voiceRoomStatus").textContent="Участников: "+(state.voiceMembers.length+1);
 }
-function leaveVoiceRoom(){
-  if(!state.voiceRoom)return;stopVoiceScreenShare();state.socket?.emit("voice:leave");
-  state.voicePeers.forEach(pc=>pc.close());state.voicePeers.clear();state.voiceScreenSenders.clear();state.voiceMeters.forEach(m=>{try{m.source.disconnect()}catch{}});state.voiceMeters.clear();if(state.voiceMeterFrame)cancelAnimationFrame(state.voiceMeterFrame);state.voiceMeterFrame=null;if(state.voiceAudioContext){state.voiceAudioContext.close().catch(()=>{});state.voiceAudioContext=null};
+async function leaveVoiceRoom(){
+  if(!state.voiceRoom)return;
+  stopVoiceScreenShare();
+  try{await state.meteredVoicePeer?.close()}catch(e){console.warn("Metered close:",e)}
+  state.meteredVoicePeer=null;
+  state.voiceMeters.forEach(m=>{try{m.source.disconnect()}catch{}});state.voiceMeters.clear();
+  if(state.voiceMeterFrame)cancelAnimationFrame(state.voiceMeterFrame);state.voiceMeterFrame=null;
+  if(state.voiceAudioContext){state.voiceAudioContext.close().catch(()=>{});state.voiceAudioContext=null}
   document.querySelectorAll('[id^="voice-audio-"]').forEach(a=>{a.srcObject=null;a.remove()});
-  state.voiceStream?.getTracks().forEach(t=>t.stop());state.voiceStream=null;state.voiceRoom=null;state.voiceMembers=[];
-  $("#voiceOverlay").classList.add("hidden");loadVoiceRooms();
+  document.querySelectorAll('[id^="voice-screen-"]').forEach(el=>{if(el.id!=="voice-screen-self")el.remove()});
+  state.voiceStream?.getTracks().forEach(t=>t.stop());state.voiceStream=null;state.voiceScreenStream=null;
+  state.voiceRoom=null;state.voiceMembers=[];$("#voiceOverlay").classList.add("hidden");loadVoiceRooms();
 }
 $("#voiceLeave").onclick=leaveVoiceRoom;$("#voiceScreenShare").onclick=toggleVoiceScreenShare;
 $("#voiceClose").onclick=()=>$("#voiceOverlay").classList.add("hidden");
 $("#voiceMute").onclick=()=>{const t=state.voiceStream?.getAudioTracks()[0];if(!t)return;t.enabled=!t.enabled;$("#voiceMute").classList.toggle("muted",!t.enabled);$("#voiceMute").textContent=t.enabled?"🎙 Микрофон включён":"🔇 Микрофон выключен"};
+
 
 async function showFriends(){
   $("#startAudioCall").classList.add("hidden");$("#startVideoCall").classList.add("hidden");
