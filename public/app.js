@@ -1,5 +1,5 @@
 const $ = s => document.querySelector(s);
-const state = { token: localStorage.getItem("zuno_token"), user: null, communities: [], community: null, channels: [], channel: null, dmUser: null, friendsMode: false, socket: null, call: null, mode: "login", voiceRoom: null, voiceStream: null, voicePeers: new Map(), voiceMembers: [] };
+const state = { token: localStorage.getItem("zuno_token"), user: null, communities: [], community: null, channels: [], channel: null, dmUser: null, friendsMode: false, socket: null, call: null, mode: "login", voiceRoom: null, voiceStream: null, voicePeers: new Map(), voiceMembers: [], voiceAudioContext: null, voiceMeters: new Map(), voiceMeterFrame: null };
 const api = async (url, options={}) => {
   const res = await fetch(url,{...options,headers:{"Content-Type":"application/json",...(state.token?{Authorization:"Bearer "+state.token}:{}),...(options.headers||{})}});
   const data = await res.json().catch(()=>({}));
@@ -135,7 +135,7 @@ async function joinVoiceRoom(room){
   if(!navigator.mediaDevices?.getUserMedia)return toast("Браузер не поддерживает голосовые комнаты");
   try{
     state.voiceStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
-    state.voiceRoom={id:String(room.id),name:room.name};state.voiceMembers=[];
+    state.voiceRoom={id:String(room.id),name:room.name};state.voiceMembers=[];attachVoiceMeter(state.voiceStream,"self");
     $("#voiceRoomTitle").textContent=room.name;$("#voiceRoomStatus").textContent="Подключаемся…";
     $("#voiceOverlay").classList.remove("hidden");$("#voiceMute").classList.remove("muted");$("#voiceMute").textContent="🎙 Микрофон включён";
     state.socket.emit("voice:join",{roomId:room.id});await loadVoiceRooms();
@@ -144,8 +144,17 @@ async function joinVoiceRoom(room){
 function renderVoiceMembers(){
   const wrap=$("#voiceParticipants");if(!wrap)return;wrap.innerHTML="";
   const members=[{socketId:state.socket?.id,userId:state.user?.id,username:state.user?.username,self:true},...state.voiceMembers];
-  members.forEach(m=>{const card=document.createElement("div");card.className="voice-participant";const av=document.createElement("span");av.className="user-avatar";av.textContent=initials(m.username||"Z");const name=document.createElement("small");name.textContent=(m.username||"Участник")+(m.self?" (ты)":"");card.append(av,name);wrap.append(card)});
+  members.forEach(m=>{const card=document.createElement("div");card.className="voice-participant";card.dataset.voiceUser=m.self?"self":m.socketId;const av=document.createElement("span");av.className="user-avatar";av.textContent=initials(m.username||"Z");const name=document.createElement("small");name.textContent=(m.username||"Участник")+(m.self?" (ты)":"");card.append(av,name);wrap.append(card);if(state.voiceMeters.get(m.self?"self":m.socketId)?.speaking)card.classList.add("speaking")});
   $("#voiceRoomStatus").textContent="Участников: "+members.length;loadVoiceRooms();
+}
+
+function startVoiceMeterLoop(){
+ if(state.voiceMeterFrame)return;
+ const tick=()=>{state.voiceMeterFrame=null;for(const [id,meter] of state.voiceMeters){const samples=new Uint8Array(meter.analyser.fftSize);meter.analyser.getByteTimeDomainData(samples);let sum=0;for(let i=0;i<samples.length;i++){const v=(samples[i]-128)/128;sum+=v*v}const speaking=Math.sqrt(sum/samples.length)>0.035;if(speaking!==meter.speaking){meter.speaking=speaking;const card=document.querySelector('[data-voice-user="'+CSS.escape(id)+'"]');if(card)card.classList.toggle("speaking",speaking)}}if(state.voiceRoom&&state.voiceMeters.size)state.voiceMeterFrame=requestAnimationFrame(tick)};
+ state.voiceMeterFrame=requestAnimationFrame(tick);
+}
+function attachVoiceMeter(stream,id){
+ try{if(!state.voiceAudioContext)state.voiceAudioContext=new(window.AudioContext||window.webkitAudioContext)();if(state.voiceAudioContext.state==="suspended")state.voiceAudioContext.resume().catch(()=>{});const source=state.voiceAudioContext.createMediaStreamSource(stream);const analyser=state.voiceAudioContext.createAnalyser();analyser.fftSize=512;analyser.smoothingTimeConstant=.72;source.connect(analyser);state.voiceMeters.set(id,{source,analyser,speaking:false});startVoiceMeterLoop()}catch(e){console.warn("Voice activity meter unavailable",e)}
 }
 function onVoiceMembers(data){
   if(!state.voiceRoom||String(data.roomId)!==state.voiceRoom.id)return;
@@ -165,7 +174,7 @@ function voicePeer(socketId){
   pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"},{urls:"stun:stun1.l.google.com:19302"}]});pc.pendingVoiceIce=[];
   state.voiceStream?.getTracks().forEach(t=>pc.addTrack(t,state.voiceStream));
   pc.onicecandidate=e=>{if(e.candidate)state.socket.emit("voice:signal",{toSocketId:socketId,payload:{candidate:e.candidate}})};
-  pc.ontrack=e=>{let audio=document.getElementById("voice-audio-"+socketId);if(!audio){audio=document.createElement("audio");audio.id="voice-audio-"+socketId;audio.autoplay=true;audio.playsInline=true;document.body.append(audio)}audio.srcObject=e.streams[0];audio.play().catch(()=>{})};
+  pc.ontrack=e=>{let audio=document.getElementById("voice-audio-"+socketId);if(!audio){audio=document.createElement("audio");audio.id="voice-audio-"+socketId;audio.autoplay=true;audio.playsInline=true;document.body.append(audio)}audio.srcObject=e.streams[0];attachVoiceMeter(e.streams[0],socketId);audio.play().catch(()=>{})};
   pc.onconnectionstatechange=()=>{if(["failed","closed"].includes(pc.connectionState)){pc.close();state.voicePeers.delete(socketId)}};
   state.voicePeers.set(socketId,pc);return pc;
 }
@@ -178,7 +187,7 @@ async function onVoiceSignal({fromSocketId,payload}){
 }
 function leaveVoiceRoom(){
   if(!state.voiceRoom)return;state.socket?.emit("voice:leave");
-  state.voicePeers.forEach(pc=>pc.close());state.voicePeers.clear();
+  state.voicePeers.forEach(pc=>pc.close());state.voicePeers.clear();state.voiceMeters.forEach(m=>{try{m.source.disconnect()}catch{}});state.voiceMeters.clear();if(state.voiceMeterFrame)cancelAnimationFrame(state.voiceMeterFrame);state.voiceMeterFrame=null;if(state.voiceAudioContext){state.voiceAudioContext.close().catch(()=>{});state.voiceAudioContext=null};
   document.querySelectorAll('[id^="voice-audio-"]').forEach(a=>{a.srcObject=null;a.remove()});
   state.voiceStream?.getTracks().forEach(t=>t.stop());state.voiceStream=null;state.voiceRoom=null;state.voiceMembers=[];
   $("#voiceOverlay").classList.add("hidden");loadVoiceRooms();
