@@ -283,6 +283,13 @@ io.use((socket,next) => {
   try { socket.user = jwt.verify(socket.handshake.auth?.token || "", JWT_SECRET); next(); }
   catch { next(new Error("unauthorized")); }
 });
+const activeCalls = new Map();
+function callForSocket(socketId) {
+  for (const [id, call] of activeCalls) {
+    if (call.callerSocketId === socketId || call.calleeSocketId === socketId) return [id, call];
+  }
+  return null;
+}
 io.on("connection", socket => {
   socket.join("user:"+socket.user.id);
   socket.on("dm:send",()=>{});
@@ -292,8 +299,51 @@ io.on("connection", socket => {
       if (r.rowCount) socket.join("channel:"+channelId);
     } catch {}
   });
-  socket.on("voice:signal", ({room,to,payload}) => {
-    if (typeof to === "string" && room) socket.to(to).emit("voice:signal",{from:socket.id,payload,room});
+  socket.on("call:invite", async ({ toUserId, mode }) => {
+    try {
+      if (!toUserId || String(toUserId) === String(socket.user.id) || !["audio","video"].includes(mode)) return socket.emit("call:error",{message:"Некорректный вызов"});
+      if (callForSocket(socket.id)) return socket.emit("call:error",{message:"Ты уже участвуешь в звонке"});
+      const friendship = await query("SELECT 1 FROM friend_requests WHERE status='accepted' AND ((requester_id=$1 AND recipient_id=$2) OR (requester_id=$2 AND recipient_id=$1))",[socket.user.id,toUserId]);
+      if (!friendship.rowCount) return socket.emit("call:error",{message:"Звонить можно только друзьям"});
+      const targets = await io.in("user:"+toUserId).fetchSockets();
+      const target = targets.find(s => !callForSocket(s.id));
+      if (!target) return socket.emit("call:error",{message:"Друг сейчас не в сети или занят"});
+      const callId = require("crypto").randomBytes(12).toString("hex");
+      const call = { callerSocketId:socket.id, callerUserId:String(socket.user.id), calleeSocketId:target.id, calleeUserId:String(toUserId), mode };
+      activeCalls.set(callId,call);
+      target.emit("call:incoming",{callId,mode,from:{id:socket.user.id,username:socket.user.username}});
+      socket.emit("call:ringing",{callId,mode,toUserId});
+    } catch { socket.emit("call:error",{message:"Не удалось начать звонок"}); }
+  });
+  socket.on("call:accept", ({callId}) => {
+    const call=activeCalls.get(callId);
+    if(!call || call.calleeSocketId!==socket.id) return;
+    call.accepted=true;
+    socket.emit("call:accepted",{callId,role:"callee",mode:call.mode});
+    io.to(call.callerSocketId).emit("call:accepted",{callId,role:"caller",mode:call.mode});
+  });
+  socket.on("call:signal", ({callId,payload}) => {
+    const call=activeCalls.get(callId);
+    if(!call || !call.accepted) return;
+    const peer=call.callerSocketId===socket.id?call.calleeSocketId:call.calleeSocketId===socket.id?call.callerSocketId:null;
+    if(peer) io.to(peer).emit("call:signal",{callId,payload});
+  });
+  socket.on("call:reject", ({callId}) => {
+    const call=activeCalls.get(callId);
+    if(!call || call.calleeSocketId!==socket.id) return;
+    io.to(call.callerSocketId).emit("call:rejected",{callId});
+    activeCalls.delete(callId);
+  });
+  socket.on("call:end", ({callId}) => {
+    const call=activeCalls.get(callId);
+    if(!call || (call.callerSocketId!==socket.id && call.calleeSocketId!==socket.id)) return;
+    const peer=call.callerSocketId===socket.id?call.calleeSocketId:call.callerSocketId;
+    io.to(peer).emit("call:ended",{callId});
+    activeCalls.delete(callId);
+  });
+  socket.on("disconnect", () => {
+    const active=callForSocket(socket.id);
+    if(active){const [id,call]=active;const peer=call.callerSocketId===socket.id?call.calleeSocketId:call.callerSocketId;io.to(peer).emit("call:ended",{callId:id});activeCalls.delete(id);}
   });
 });
 
