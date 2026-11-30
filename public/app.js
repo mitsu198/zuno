@@ -1,5 +1,5 @@
 const $ = s => document.querySelector(s);
-const state = { token: localStorage.getItem("zuno_token"), user: null, communities: [], community: null, channels: [], channel: null, dmUser: null, friendsMode: false, socket: null, call: null, mode: "login", voiceRoom: null, voiceStream: null, voicePeers: new Map(), voiceScreenStream: null, voiceScreenSenders: new Map(), voiceMembers: [], voiceAudioContext: null, voiceMeters: new Map(), voiceMeterFrame: null };
+const state = { token: localStorage.getItem("zuno_token"), user: null, communities: [], community: null, channels: [], channel: null, dmUser: null, friendsMode: false, socket: null, call: null, mode: "login", voiceRoom: null, voiceStream: null, voicePeers: new Map(), voiceScreenStream: null, voiceScreenSenders: new Map(), voiceMembers: [], voiceAudioContext: null, voiceMeters: new Map(), voiceMeterFrame: null, preferences: {} };
 const api = async (url, options={}) => {
   const res = await fetch(url,{...options,headers:{"Content-Type":"application/json",...(state.token?{Authorization:"Bearer "+state.token}:{}),...(options.headers||{})}});
   const data = await res.json().catch(()=>({}));
@@ -46,6 +46,8 @@ async function bootChat(){
     if(state.socket)state.socket.disconnect();
     state.socket=io({auth:{token:state.token}});
     state.socket.on("message:new",m=>{if(!state.dmUser&&state.channel&&String(m.channel_id)===String(state.channel.id))appendMessage(m)});
+    state.socket.on("connect_error",()=>toast("Соединение потеряно. Переподключаемся…"));
+    state.socket.on("connect",()=>{if(state.channel)state.socket.emit("channel:join",state.channel.id)});
     state.socket.on("message:updated",m=>{
       if(!state.dmUser&&state.channel&&String(m.channel_id)===String(state.channel.id)){
         const el=$('#messageList').querySelector('[data-id="'+m.id+'"]');
@@ -340,6 +342,9 @@ async function openDm(friend){
   catch(e){toast(e.message)}
 }
 $("#friendsButton").onclick=showFriends;
+$("#settingsButton").onclick=openSettings;
+$("#settingsButtonSide").onclick=openSettings;
+$("#searchButton").onclick=openSearch;
 $("#mobileMenuButton").onclick=()=>{document.body.classList.add("mobile-sidebar-open");$("#mobileSidebarBackdrop").classList.remove("hidden")};
 $("#mobileSidebarBackdrop").onclick=closeMobileSidebar;
 $("#sendFriendRequest").onclick=async()=>{
@@ -451,6 +456,39 @@ $("#callCamera").onclick=()=>{
   $("#callCamera").classList.toggle("muted",!t.enabled);$("#callCamera").textContent=t.enabled?"Камера":"Камера выкл.";
 };
 
+function applyTheme(theme){
+  const value=theme==="light"?"light":"dark";
+  document.documentElement.dataset.theme=value;
+  localStorage.setItem("zuno_theme",value);
+}
+async function openSettings(){
+  const bio=prompt("О себе (до 190 символов):",state.user?.bio||"");
+  if(bio===null)return;
+  const custom_status=prompt("Пользовательский статус (до 64 символов):",state.user?.custom_status||"");
+  if(custom_status===null)return;
+  const status=prompt("Статус: online / idle / dnd / invisible",state.user?.status||"online");
+  if(status===null)return;
+  try{
+    const d=await api("/api/me/profile",{method:"PATCH",body:JSON.stringify({bio,custom_status,status})});
+    state.user={...state.user,...d.user};
+    const light=confirm("Включить светлую тему? Нажми «Отмена», чтобы оставить тёмную.");
+    const selected=light?"light":"dark";applyTheme(selected);
+    await api("/api/me/preferences",{method:"PATCH",body:JSON.stringify({key:"theme",value:selected})});
+    toast("Профиль и настройки сохранены");
+  }catch(e){toast(e.message)}
+}
+function openSearch(){
+  $("#modal").classList.remove("hidden");
+  $("#modalEyebrow").textContent="ПОИСК ZUNO";
+  $("#modalTitle").textContent="Найти сообщения и людей";
+  $("#modalText").textContent="Поиск учитывает только сообщения в сообществах, где ты состоишь.";
+  $("#modalLabel").textContent="Поисковый запрос";
+  $("#modalInput").placeholder="Например, встреча или mitsu";
+  $("#modalInput").value="";$("#modalInput").maxLength=80;
+  $("#modalError").textContent="";$("#modalResults").innerHTML="";
+  $("#modalSubmit").textContent="Найти";$("#modalForm").dataset.mode="search";
+  setTimeout(()=>$("#modalInput").focus(),50);
+}
 function openModal(mode){
   const join=mode==="join";$("#modal").classList.remove("hidden");
   $("#modalEyebrow").textContent=join?"ПРИСОЕДИНИТЬСЯ":"НОВОЕ ПРОСТРАНСТВО";
@@ -467,6 +505,26 @@ $("#modal").onclick=e=>{if(e.target.id==="modal")$("#modal").classList.add("hidd
 $("#modalForm").onsubmit=async e=>{
   e.preventDefault();const mode=e.currentTarget.dataset.mode;
   try{
+    if(mode==="search"){
+      const d=await api("/api/search?q="+encodeURIComponent($("#modalInput").value.trim()));
+      const wrap=$("#modalResults");wrap.innerHTML="";
+      const heading=document.createElement("b");heading.textContent="Сообщения";wrap.append(heading);
+      if(!d.messages.length){const empty=document.createElement("p");empty.textContent="Совпадений в сообщениях нет";wrap.append(empty)}
+      d.messages.forEach(m=>{
+        const b=document.createElement("button");b.type="button";b.className="search-result";
+        const title=document.createElement("b");title.textContent="#"+m.channel_name+" · "+m.username;
+        const snippet=document.createElement("span");snippet.textContent=m.content;
+        b.append(title,snippet);b.onclick=async()=>{
+          const community=state.communities.find(c=>String(c.id)===String(m.community_id));
+          if(community){await selectCommunity(community);const ch=state.channels.find(c=>String(c.id)===String(m.channel_id));if(ch)await selectChannel(ch);$("#modal").classList.add("hidden")}
+          else toast("Сообщество больше недоступно");
+        };wrap.append(b);
+      });
+      const people=document.createElement("b");people.textContent="Пользователи";wrap.append(people);
+      d.users.forEach(u=>{const b=document.createElement("button");b.type="button";b.className="search-result";b.textContent="@"+u.username;b.onclick=()=>toast("Пользователь: @"+u.username);wrap.append(b)});
+      $("#modalError").textContent=d.messages.length||d.users.length?"":"Ничего не найдено";
+      return;
+    }
     if(mode==="join")await api("/api/communities/join",{method:"POST",body:JSON.stringify({code:$("#modalInput").value.trim()})});
     else await api("/api/communities",{method:"POST",body:JSON.stringify({name:$("#modalInput").value.trim()})});
     $("#modal").classList.add("hidden");const d=await api("/api/communities");state.communities=d.communities;renderCommunities();
@@ -499,6 +557,6 @@ $("#addChannel").onclick=async()=>{
 };
 $("#logout").onclick=()=>{leaveVoiceRoom();localStorage.removeItem("zuno_token");state.token=null;state.user=null;location.reload()};
 (async()=>{
-  if(state.token){try{const d=await api("/api/me");state.user=d.user;await bootChat()}catch{localStorage.removeItem("zuno_token");state.token=null;showAuth()}}
+  if(state.token){try{const d=await api("/api/me");state.user=d.user;state.preferences=d.preferences||{};applyTheme(state.preferences.theme||localStorage.getItem("zuno_theme")||"dark");await bootChat()}catch{localStorage.removeItem("zuno_token");state.token=null;showAuth()}}
   else showAuth();
 })();
