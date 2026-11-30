@@ -1,5 +1,5 @@
 const $ = s => document.querySelector(s);
-const state = { token: localStorage.getItem("zuno_token"), user: null, communities: [], community: null, channels: [], channel: null, dmUser: null, friendsMode: false, socket: null, call: null, mode: "login" };
+const state = { token: localStorage.getItem("zuno_token"), user: null, communities: [], community: null, channels: [], channel: null, dmUser: null, friendsMode: false, socket: null, call: null, mode: "login", voiceRoom: null, voiceStream: null, voicePeers: new Map(), voiceMembers: [] };
 const api = async (url, options={}) => {
   const res = await fetch(url,{...options,headers:{"Content-Type":"application/json",...(state.token?{Authorization:"Bearer "+state.token}:{}),...(options.headers||{})}});
   const data = await res.json().catch(()=>({}));
@@ -53,6 +53,12 @@ async function bootChat(){
     state.socket.on("call:rejected",()=>finishCall("Друг отклонил вызов",false));
     state.socket.on("call:ended",()=>finishCall("Звонок завершён",false));
     state.socket.on("call:error",d=>{toast(d.message||"Ошибка звонка");if(state.call&&!state.call.callId)finishCall("",false)});
+    state.socket.on("voice:members",onVoiceMembers);
+    state.socket.on("voice:user-joined",onVoiceUserJoined);
+    state.socket.on("voice:user-left",onVoiceUserLeft);
+    state.socket.on("voice:signal",onVoiceSignal);
+    state.socket.on("voice:error",d=>toast(d.message||"Ошибка голосовой комнаты"));
+
   }catch(e){toast(e.message)}
 }
 function showWelcome(){
@@ -68,7 +74,7 @@ function renderCommunities(){
 }
 async function selectCommunity(c){
   closeMobileSidebar();state.community=c;state.channel=null;$("#communityName").textContent=c.name;renderCommunities();
-  const d=await api("/api/communities/"+c.id+"/channels");state.channels=d.channels;$("#channelList").innerHTML="";
+  const d=await api("/api/communities/"+c.id+"/channels");state.channels=d.channels;await loadVoiceRooms();$("#channelList").innerHTML="";
   state.channels.forEach(ch=>{
     const b=document.createElement("button");b.className="channel-item";b.innerHTML='<span>#</span><span></span>';
     b.lastChild.textContent=ch.name;b.onclick=()=>selectChannel(ch);$("#channelList").append(b);
@@ -102,6 +108,85 @@ $("#messageForm").onsubmit=async e=>{
     const d=await api(url,{method:"POST",body:JSON.stringify({content})});appendMessage(d.message);
   }catch(err){toast(err.message)}
 };
+
+
+async function loadVoiceRooms(){
+  const list=$("#voiceRoomList");if(!list||!state.community)return;
+  list.innerHTML="";
+  try{const d=await api("/api/communities/"+state.community.id+"/voice-rooms");
+    d.rooms.forEach(room=>{
+      const b=document.createElement("button");b.className="voice-room-item"+(state.voiceRoom?.id===String(room.id)?" active":"");
+      b.innerHTML='<span class="room-symbol">◖))</span><span class="room-name"></span><span class="room-count"></span>';
+      b.querySelector(".room-name").textContent=room.name;
+      b.querySelector(".room-count").textContent=state.voiceRoom?.id===String(room.id)?String(state.voiceMembers.length+1):"";
+      b.onclick=()=>joinVoiceRoom(room);list.append(b);
+      if(state.voiceRoom?.id===String(room.id))renderVoiceMembers();
+    });
+  }catch(e){console.warn("Voice rooms:",e.message)}
+}
+$("#addVoiceRoom").onclick=async()=>{
+  if(!state.community)return toast("Сначала выбери сообщество");
+  const name=prompt("Название голосовой комнаты:");if(!name?.trim())return;
+  try{await api("/api/communities/"+state.community.id+"/voice-rooms",{method:"POST",body:JSON.stringify({name:name.trim()})});await loadVoiceRooms();toast("Голосовая комната создана")}
+  catch(e){toast(e.message)}
+};
+async function joinVoiceRoom(room){
+  if(state.voiceRoom)return toast("Сначала выйди из текущей голосовой комнаты");
+  if(!state.socket?.connected)return toast("Подключаемся к серверу. Попробуй ещё раз");
+  if(!navigator.mediaDevices?.getUserMedia)return toast("Браузер не поддерживает голосовые комнаты");
+  try{
+    state.voiceStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
+    state.voiceRoom={id:String(room.id),name:room.name};state.voiceMembers=[];
+    $("#voiceRoomTitle").textContent=room.name;$("#voiceRoomStatus").textContent="Подключаемся…";
+    $("#voiceOverlay").classList.remove("hidden");$("#voiceMute").classList.remove("muted");$("#voiceMute").textContent="🎙 Микрофон включён";
+    state.socket.emit("voice:join",{roomId:room.id});await loadVoiceRooms();
+  }catch(e){state.voiceStream?.getTracks().forEach(t=>t.stop());state.voiceStream=null;state.voiceRoom=null;toast("Разреши доступ к микрофону, чтобы войти в комнату")}
+}
+function renderVoiceMembers(){
+  const wrap=$("#voiceParticipants");if(!wrap)return;wrap.innerHTML="";
+  const members=[{socketId:state.socket?.id,userId:state.user?.id,username:state.user?.username,self:true},...state.voiceMembers];
+  members.forEach(m=>{const card=document.createElement("div");card.className="voice-participant";const av=document.createElement("span");av.className="user-avatar";av.textContent=initials(m.username||"Z");const name=document.createElement("small");name.textContent=(m.username||"Участник")+(m.self?" (ты)":"");card.append(av,name);wrap.append(card)});
+  $("#voiceRoomStatus").textContent="Участников: "+members.length;loadVoiceRooms();
+}
+function onVoiceMembers(data){
+  if(!state.voiceRoom||String(data.roomId)!==state.voiceRoom.id)return;
+  state.voiceMembers=data.members||[];renderVoiceMembers();state.voiceMembers.forEach(m=>createVoiceOffer(m.socketId));
+}
+function onVoiceUserJoined(m){
+  if(!state.voiceRoom)return;
+  if(!state.voiceMembers.some(x=>x.socketId===m.socketId))state.voiceMembers.push(m);
+  renderVoiceMembers();
+}
+function onVoiceUserLeft({socketId}){
+  const pc=state.voicePeers.get(socketId);if(pc){pc.close();state.voicePeers.delete(socketId)}
+  state.voiceMembers=state.voiceMembers.filter(m=>m.socketId!==socketId);renderVoiceMembers();
+}
+function voicePeer(socketId){
+  let pc=state.voicePeers.get(socketId);if(pc)return pc;
+  pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"},{urls:"stun:stun1.l.google.com:19302"}]});
+  state.voiceStream?.getTracks().forEach(t=>pc.addTrack(t,state.voiceStream));
+  pc.onicecandidate=e=>{if(e.candidate)state.socket.emit("voice:signal",{toSocketId:socketId,payload:{candidate:e.candidate}})};
+  pc.ontrack=e=>{let audio=document.getElementById("voice-audio-"+socketId);if(!audio){audio=document.createElement("audio");audio.id="voice-audio-"+socketId;audio.autoplay=true;audio.playsInline=true;document.body.append(audio)}audio.srcObject=e.streams[0];audio.play().catch(()=>{})};
+  pc.onconnectionstatechange=()=>{if(["failed","closed"].includes(pc.connectionState)){pc.close();state.voicePeers.delete(socketId)}};
+  state.voicePeers.set(socketId,pc);return pc;
+}
+async function createVoiceOffer(socketId){
+  try{const pc=voicePeer(socketId);const offer=await pc.createOffer();await pc.setLocalDescription(offer);state.socket.emit("voice:signal",{toSocketId:socketId,payload:{description:pc.localDescription}})}catch(e){console.warn("Voice offer failed",e)}
+}
+async function onVoiceSignal({fromSocketId,payload}){
+  if(!state.voiceRoom)return;
+  try{const pc=voicePeer(fromSocketId);if(payload.description){await pc.setRemoteDescription(payload.description);if(payload.description.type==="offer"){const answer=await pc.createAnswer();await pc.setLocalDescription(answer);state.socket.emit("voice:signal",{toSocketId:fromSocketId,payload:{description:pc.localDescription}})}}else if(payload.candidate)await pc.addIceCandidate(payload.candidate)}catch(e){console.warn("Voice signaling failed",e)}
+}
+function leaveVoiceRoom(){
+  if(!state.voiceRoom)return;state.socket?.emit("voice:leave");
+  state.voicePeers.forEach(pc=>pc.close());state.voicePeers.clear();
+  document.querySelectorAll('[id^="voice-audio-"]').forEach(a=>{a.srcObject=null;a.remove()});
+  state.voiceStream?.getTracks().forEach(t=>t.stop());state.voiceStream=null;state.voiceRoom=null;state.voiceMembers=[];
+  $("#voiceOverlay").classList.add("hidden");loadVoiceRooms();
+}
+$("#voiceLeave").onclick=leaveVoiceRoom;
+$("#voiceClose").onclick=()=>$("#voiceOverlay").classList.add("hidden");
+$("#voiceMute").onclick=()=>{const t=state.voiceStream?.getAudioTracks()[0];if(!t)return;t.enabled=!t.enabled;$("#voiceMute").classList.toggle("muted",!t.enabled);$("#voiceMute").textContent=t.enabled?"🎙 Микрофон включён":"🔇 Микрофон выключен"};
 
 async function showFriends(){
   $("#startAudioCall").classList.add("hidden");$("#startVideoCall").classList.add("hidden");
@@ -278,7 +363,7 @@ $("#welcomeCreate").onclick=()=>openModal("create");$("#welcomeJoin").onclick=()
 $("#inviteButton").onclick=()=>{if(state.community){navigator.clipboard?.writeText(state.community.invite_code);toast("Код приглашения: "+state.community.invite_code)}};
 $("#communityMenu").onclick=()=>{if(state.community)toast("Код приглашения: "+state.community.invite_code)};
 $("#addChannel").onclick=()=>toast("Создание каналов добавим следующим этапом");
-$("#logout").onclick=()=>{localStorage.removeItem("zuno_token");state.token=null;state.user=null;location.reload()};
+$("#logout").onclick=()=>{leaveVoiceRoom();localStorage.removeItem("zuno_token");state.token=null;state.user=null;location.reload()};
 (async()=>{
   if(state.token){try{const d=await api("/api/me");state.user=d.user;await bootChat()}catch{localStorage.removeItem("zuno_token");state.token=null;showAuth()}}
   else showAuth();
