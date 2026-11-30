@@ -1,6 +1,9 @@
 name: Deploy ZUNO Cloudflare Preview
 
 on:
+  push:
+    branches:
+      - cloudflare-migration
   workflow_dispatch:
 
 jobs:
