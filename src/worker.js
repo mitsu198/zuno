@@ -140,6 +140,49 @@ export default {
       return Response.json({ channel }, { status: 201 });
     }
 
+    const channelMessagesMatch = url.pathname.match(/^\/api\/channels\/(\d+)\/messages$/);
+    if (channelMessagesMatch && request.method === "GET") {
+      const channelId = Number(channelMessagesMatch[1]);
+      const access = await env.DB.prepare("SELECT 1 AS ok FROM memberships m JOIN channels c ON c.community_id=m.community_id WHERE m.user_id=? AND c.id=?").bind(user.id,channelId).first();
+      if (!access) return Response.json({ error: "Нет доступа" }, { status: 403 });
+      const result = await env.DB.prepare(`
+        SELECT m.id,m.channel_id,m.content,m.created_at,m.edited_at,m.reply_to,
+          u.id AS user_id,u.username,u.avatar,
+          ru.username AS reply_username,rm.content AS reply_content
+        FROM messages m JOIN users u ON u.id=m.user_id
+        LEFT JOIN messages rm ON rm.id=m.reply_to
+        LEFT JOIN users ru ON ru.id=rm.user_id
+        WHERE m.channel_id=? ORDER BY m.created_at DESC LIMIT 60
+      `).bind(channelId).all();
+      const messages = result.results.reverse();
+      for (const message of messages) {
+        const reactions = await env.DB.prepare("SELECT emoji,COUNT(*) AS count,MAX(CASE WHEN user_id=? THEN 1 ELSE 0 END) AS reacted FROM message_reactions WHERE message_id=? GROUP BY emoji ORDER BY emoji").bind(user.id,message.id).all();
+        message.reactions = reactions.results.map(r => ({ ...r, reacted: !!r.reacted }));
+      }
+      return Response.json({ messages });
+    }
+
+    if (channelMessagesMatch && request.method === "POST") {
+      const channelId = Number(channelMessagesMatch[1]);
+      const body = await request.json();
+      const content = String(body.content || "").trim();
+      const replyTo = body.reply_to ? Number(body.reply_to) : null;
+      if (!content || content.length > 2000) return Response.json({ error: "Сообщение должно быть от 1 до 2000 символов" }, { status: 400 });
+      const access = await env.DB.prepare("SELECT 1 AS ok FROM channels c JOIN memberships m ON m.community_id=c.community_id WHERE c.id=? AND m.user_id=?").bind(channelId,user.id).first();
+      if (!access) return Response.json({ error: "Нет доступа" }, { status: 403 });
+      if (replyTo) {
+        const parent = await env.DB.prepare("SELECT id FROM messages WHERE id=? AND channel_id=?").bind(replyTo,channelId).first();
+        if (!parent) return Response.json({ error: "Сообщение для ответа не найдено" }, { status: 400 });
+      }
+      const message = await env.DB.prepare("INSERT INTO messages(channel_id,user_id,content,reply_to) VALUES(?,?,?,?) RETURNING id,channel_id,content,created_at,reply_to").bind(channelId,user.id,content,replyTo).first();
+      message.user = { id: user.id, username: user.username };
+      if (replyTo) {
+        const parent = await env.DB.prepare("SELECT m.content,u.username FROM messages m JOIN users u ON u.id=m.user_id WHERE m.id=?").bind(replyTo).first();
+        if (parent) { message.reply_content = parent.content; message.reply_username = parent.username; }
+      }
+      return Response.json({ message }, { status: 201 });
+    }
+
     if (url.pathname.startsWith("/realtime/")) {
       const room = url.pathname.slice("/realtime/".length);
       if (!room || room.length > 120) return new Response("Invalid room", { status: 400 });
