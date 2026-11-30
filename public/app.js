@@ -597,7 +597,7 @@ async function openProfile(userId=null){
   try{
     let p;
     if(own){
-      const d=await api("/api/me");p={...d.user,...(d.user||{})};state.user={...state.user,...p};
+      const d=await api("/api/users/"+state.user.id);p=d.profile;state.user={...state.user,...p};
     }else{
       const d=await api("/api/users/"+userId);p=d.profile;
     }
