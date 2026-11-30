@@ -244,6 +244,7 @@ export default {
       if (existing?.status === "pending") {
         if (String(existing.requester_id) === String(target.id)) {
           await env.DB.prepare("UPDATE friend_requests SET status='accepted' WHERE id=?").bind(existing.id).run();
+          await createNotification(env,{userId:target.id,actorId:user.id,kind:"friend_accepted",payload:{username:user.username}});
           await publishRealtime(env,"friend:accepted",{userId:String(user.id),username:user.username},{userId:String(target.id)});
           await publishRealtime(env,"friend:accepted",{userId:String(target.id),username:target.username},{userId:String(user.id)});
           return Response.json({ message: "Заявка принята", accepted: true });
