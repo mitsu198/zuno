@@ -283,7 +283,9 @@ io.use((socket,next) => {
   try { socket.user = jwt.verify(socket.handshake.auth?.token || "", JWT_SECRET); next(); }
   catch { next(new Error("unauthorized")); }
 });
-io.on("connection", socket => {\n  socket.join("user:"+socket.user.id);\n  socket.on("dm:send",()=>{});
+io.on("connection", socket => {
+  socket.join("user:"+socket.user.id);
+  socket.on("dm:send",()=>{});
   socket.on("channel:join", async channelId => {
     try {
       const r = await query("SELECT 1 FROM channels c JOIN memberships m ON m.community_id=c.community_id WHERE c.id=$1 AND m.user_id=$2",[channelId,socket.user.id]);
