@@ -30,6 +30,14 @@ async function authenticate(request, env) {
   } catch { return null; }
 }
 
+async function createNotification(env,{userId,actorId,kind,payload={}}) {
+  const row=await env.DB.prepare("INSERT INTO notifications(user_id,actor_id,kind,payload) VALUES(?,?,?,?) RETURNING id,kind,payload,created_at").bind(userId,actorId,kind,JSON.stringify(payload)).first();
+  const actor=await env.DB.prepare("SELECT id,username,avatar FROM users WHERE id=?").bind(actorId).first();
+  const notification={...row,payload,actor};
+  await publishRealtime(env,"notification:new",notification,{userId:String(userId)});
+  return notification;
+}
+
 async function signMeteredToken(payload, secret, keyId) {
   const header = toBase64Url(new TextEncoder().encode(JSON.stringify({ alg: "HS256", typ: "JWT", kid: keyId })));
   const body = toBase64Url(new TextEncoder().encode(JSON.stringify(payload)));
@@ -102,6 +110,23 @@ export default {
     const user = url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/auth/") ? await authenticate(request, env) : null;
     if (url.pathname.startsWith("/api/") && !["/api/health"].includes(url.pathname) && !url.pathname.startsWith("/api/auth/") && !user) {
       return Response.json({ error: "Нужно войти в аккаунт" }, { status: 401 });
+    }
+
+    if (url.pathname === "/api/notifications" && request.method === "GET") {
+      const result=await env.DB.prepare("SELECT n.id,n.kind,n.payload,n.read_at,n.created_at,u.id AS actor_id,u.username AS actor_username,u.avatar AS actor_avatar FROM notifications n LEFT JOIN users u ON u.id=n.actor_id WHERE n.user_id=? ORDER BY n.created_at DESC LIMIT 40").bind(user.id).all();
+      return Response.json({notifications:result.results.map(n=>({...n,payload:(()=>{try{return JSON.parse(n.payload||"{}")}catch{return {}}})(),actor:n.actor_id?{id:n.actor_id,username:n.actor_username,avatar:n.actor_avatar}:null}))});
+    }
+
+    const notificationReadMatch=url.pathname.match(/^\/api\/notifications\/(\d+)\/read$/);
+    if(notificationReadMatch&&request.method==="PATCH"){
+      const result=await env.DB.prepare("UPDATE notifications SET read_at=COALESCE(read_at,CURRENT_TIMESTAMP) WHERE id=? AND user_id=? RETURNING id").bind(Number(notificationReadMatch[1]),user.id).first();
+      if(!result)return Response.json({error:"Уведомление не найдено"},{status:404});
+      return Response.json({ok:true});
+    }
+
+    if(url.pathname==="/api/notifications/read-all"&&request.method==="POST"){
+      await env.DB.prepare("UPDATE notifications SET read_at=CURRENT_TIMESTAMP WHERE user_id=? AND read_at IS NULL").bind(user.id).run();
+      return Response.json({ok:true});
     }
 
     if (url.pathname === "/api/communities" && request.method === "GET") {
@@ -226,6 +251,7 @@ export default {
         return Response.json({ error: "Заявка уже отправлена" }, { status: 409 });
       }
       await env.DB.prepare("INSERT INTO friend_requests(requester_id,recipient_id) VALUES(?,?)").bind(user.id,target.id).run();
+      await createNotification(env,{userId:target.id,actorId:user.id,kind:"friend_request",payload:{username:user.username}});
       await publishRealtime(env,"friend:request",{userId:String(user.id),username:user.username},{userId:String(target.id)});
       return Response.json({ message: "Заявка отправлена" }, { status: 201 });
     }
@@ -235,6 +261,7 @@ export default {
       const result = await env.DB.prepare("UPDATE friend_requests SET status='accepted' WHERE id=? AND recipient_id=? AND status='pending' RETURNING id").bind(Number(acceptMatch[1]),user.id).first();
       if (!result) return Response.json({ error: "Заявка не найдена" }, { status: 404 });
       const requester = await env.DB.prepare("SELECT id,username FROM users WHERE id=(SELECT requester_id FROM friend_requests WHERE id=?)").bind(Number(acceptMatch[1])).first();
+      await createNotification(env,{userId:requester.id,actorId:user.id,kind:"friend_accepted",payload:{username:user.username}});
       await publishRealtime(env,"friend:accepted",{userId:String(user.id),username:user.username},{userId:String(requester.id)});
       await publishRealtime(env,"friend:accepted",{userId:String(requester.id),username:requester.username},{userId:String(user.id)});
       return Response.json({ ok: true });
@@ -255,6 +282,7 @@ export default {
       const message = await env.DB.prepare("INSERT INTO dm_messages(sender_id,recipient_id,content) VALUES(?,?,?) RETURNING id,content,created_at,sender_id").bind(user.id,otherId,content).first();
       message.username = user.username;
       message.sender_id = user.id;
+      await createNotification(env,{userId:otherId,actorId:user.id,kind:"dm",payload:{messageId:message.id,preview:content.slice(0,120)}});
       await publishRealtime(env,"dm:new",message,{userId:String(otherId)});
       return Response.json({ message }, { status: 201 });
     }
