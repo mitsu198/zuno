@@ -107,9 +107,36 @@ export default {
       return Response.json({ user: { ...safeUser(row), bio: row.bio, custom_status: row.custom_status, banner: row.banner }, preferences });
     }
 
-    const user = url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/auth/") ? await authenticate(request, env) : null;
+    const mediaMatch = url.pathname.match(/^\/api\/media\/([a-f0-9-]{36})$/i);
+    if (mediaMatch && request.method === "GET") {
+      const media = await env.DB.prepare("SELECT mime_type,data_base64 FROM media_files WHERE id=?").bind(mediaMatch[1]).first();
+      if (!media) return new Response("Not found", { status: 404 });
+      const binary = Uint8Array.from(atob(media.data_base64), c => c.charCodeAt(0));
+      return new Response(binary, { headers: { "Content-Type": media.mime_type, "Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff" } });
+    }
+
+    const user = url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/auth/") && !(url.pathname.startsWith("/api/media/") && request.method === "GET") ? await authenticate(request, env) : null;
     if (url.pathname.startsWith("/api/") && !["/api/health"].includes(url.pathname) && !url.pathname.startsWith("/api/auth/") && !user) {
       return Response.json({ error: "Нужно войти в аккаунт" }, { status: 401 });
+    }
+
+    if (url.pathname === "/api/media" && request.method === "POST") {
+      let body;
+      try { body = await request.json(); } catch { return Response.json({ error: "Некорректный файл" }, { status: 400 }); }
+      const match = String(body.data_url || "").match(/^data:(image\/(?:jpeg|png|webp|gif));base64,([A-Za-z0-9+/]+=*)$/);
+      if (!match) return Response.json({ error: "Поддерживаются JPG, PNG, WebP и GIF" }, { status: 400 });
+      const encoded = match[2];
+      if (encoded.length > 420000) return Response.json({ error: "Картинка слишком большая. Максимум около 300 КБ после сжатия." }, { status: 413 });
+      const id = crypto.randomUUID();
+      await env.DB.prepare("INSERT INTO media_files(id,owner_id,mime_type,data_base64) VALUES(?,?,?,?)").bind(id,user.id,match[1],encoded).run();
+      const kind = body.kind === "avatar" ? "avatar" : body.kind === "banner" ? "banner" : "message";
+      if (kind === "avatar" || kind === "banner") {
+        const column = kind === "avatar" ? "avatar" : "banner";
+        await env.DB.prepare("UPDATE users SET " + column + "=? WHERE id=?").bind("/api/media/" + id,user.id).run();
+        const row = await env.DB.prepare("SELECT id,username,avatar,banner FROM users WHERE id=?").bind(user.id).first();
+        return Response.json({ url: "/api/media/" + id, user: row });
+      }
+      return Response.json({ url: "/api/media/" + id, media_id: id }, { status: 201 });
     }
 
     if (url.pathname === "/api/notifications" && request.method === "GET") {
@@ -185,10 +212,11 @@ export default {
       const access = await env.DB.prepare("SELECT 1 AS ok FROM memberships m JOIN channels c ON c.community_id=m.community_id WHERE m.user_id=? AND c.id=?").bind(user.id,channelId).first();
       if (!access) return Response.json({ error: "Нет доступа" }, { status: 403 });
       const result = await env.DB.prepare(`
-        SELECT m.id,m.channel_id,m.content,m.created_at,m.edited_at,m.reply_to,
+        SELECT m.id,m.channel_id,m.content,m.created_at,m.edited_at,m.reply_to,m.media_id,CASE WHEN mf.id IS NOT NULL THEN '/api/media/' || mf.id ELSE NULL END AS media_url,
           u.id AS user_id,u.username,u.avatar,
           ru.username AS reply_username,rm.content AS reply_content
         FROM messages m JOIN users u ON u.id=m.user_id
+        LEFT JOIN media_files mf ON mf.id=m.media_id
         LEFT JOIN messages rm ON rm.id=m.reply_to
         LEFT JOIN users ru ON ru.id=rm.user_id
         WHERE m.channel_id=? ORDER BY m.created_at DESC LIMIT 60
@@ -206,14 +234,17 @@ export default {
       const body = await request.json();
       const content = String(body.content || "").trim();
       const replyTo = body.reply_to ? Number(body.reply_to) : null;
-      if (!content || content.length > 2000) return Response.json({ error: "Сообщение должно быть от 1 до 2000 символов" }, { status: 400 });
+      const mediaId = body.media_id ? String(body.media_id) : null;
+      if ((!content && !mediaId) || content.length > 2000) return Response.json({ error: "Добавь текст или изображение" }, { status: 400 });
+      if (mediaId) { const owned = await env.DB.prepare("SELECT id FROM media_files WHERE id=? AND owner_id=?").bind(mediaId,user.id).first(); if (!owned) return Response.json({ error: "Файл не найден" }, { status: 404 }); }
       const access = await env.DB.prepare("SELECT 1 AS ok FROM channels c JOIN memberships m ON m.community_id=c.community_id WHERE c.id=? AND m.user_id=?").bind(channelId,user.id).first();
       if (!access) return Response.json({ error: "Нет доступа" }, { status: 403 });
       if (replyTo) {
         const parent = await env.DB.prepare("SELECT id FROM messages WHERE id=? AND channel_id=?").bind(replyTo,channelId).first();
         if (!parent) return Response.json({ error: "Сообщение для ответа не найдено" }, { status: 400 });
       }
-      const message = await env.DB.prepare("INSERT INTO messages(channel_id,user_id,content,reply_to) VALUES(?,?,?,?) RETURNING id,channel_id,content,created_at,reply_to").bind(channelId,user.id,content,replyTo).first();
+      const message = await env.DB.prepare("INSERT INTO messages(channel_id,user_id,content,reply_to,media_id) VALUES(?,?,?,?,?) RETURNING id,channel_id,content,created_at,reply_to,media_id").bind(channelId,user.id,content,replyTo,mediaId).first();
+      if (message.media_id) message.media_url = "/api/media/" + message.media_id;
       message.user = { id: user.id, username: user.username };
       if (replyTo) {
         const parent = await env.DB.prepare("SELECT m.content,u.username FROM messages m JOIN users u ON u.id=m.user_id WHERE m.id=?").bind(replyTo).first();
@@ -274,13 +305,16 @@ export default {
       const friendship = await env.DB.prepare("SELECT 1 AS ok FROM friend_requests WHERE status='accepted' AND ((requester_id=? AND recipient_id=?) OR (requester_id=? AND recipient_id=?))").bind(user.id,otherId,otherId,user.id).first();
       if (!friendship) return Response.json({ error: request.method === "GET" ? "Личные сообщения доступны только друзьям" : "Сначала добавь пользователя в друзья" }, { status: 403 });
       if (request.method === "GET") {
-        const result = await env.DB.prepare("SELECT m.id,m.content,m.created_at,m.sender_id,u.username FROM dm_messages m JOIN users u ON u.id=m.sender_id WHERE (m.sender_id=? AND m.recipient_id=?) OR (m.sender_id=? AND m.recipient_id=?) ORDER BY m.created_at DESC LIMIT 100").bind(user.id,otherId,otherId,user.id).all();
+        const result = await env.DB.prepare("SELECT m.id,m.content,m.created_at,m.sender_id,u.username,m.media_id,CASE WHEN mf.id IS NOT NULL THEN '/api/media/' || mf.id ELSE NULL END AS media_url FROM dm_messages m JOIN users u ON u.id=m.sender_id LEFT JOIN media_files mf ON mf.id=m.media_id WHERE (m.sender_id=? AND m.recipient_id=?) OR (m.sender_id=? AND m.recipient_id=?) ORDER BY m.created_at DESC LIMIT 100").bind(user.id,otherId,otherId,user.id).all();
         return Response.json({ messages: result.results.reverse() });
       }
       const body = await request.json();
       const content = String(body.content || "").trim();
-      if (!content || content.length > 2000) return Response.json({ error: "Сообщение должно быть от 1 до 2000 символов" }, { status: 400 });
-      const message = await env.DB.prepare("INSERT INTO dm_messages(sender_id,recipient_id,content) VALUES(?,?,?) RETURNING id,content,created_at,sender_id").bind(user.id,otherId,content).first();
+      const mediaId = body.media_id ? String(body.media_id) : null;
+      if ((!content && !mediaId) || content.length > 2000) return Response.json({ error: "Добавь текст или изображение" }, { status: 400 });
+      if (mediaId) { const owned = await env.DB.prepare("SELECT id FROM media_files WHERE id=? AND owner_id=?").bind(mediaId,user.id).first(); if (!owned) return Response.json({ error: "Файл не найден" }, { status: 404 }); }
+      const message = await env.DB.prepare("INSERT INTO dm_messages(sender_id,recipient_id,content,media_id) VALUES(?,?,?,?) RETURNING id,content,created_at,sender_id,media_id").bind(user.id,otherId,content,mediaId).first();
+      if (message.media_id) message.media_url = "/api/media/" + message.media_id;
       message.username = user.username;
       message.sender_id = user.id;
       await createNotification(env,{userId:otherId,actorId:user.id,kind:"dm",payload:{messageId:message.id,preview:content.slice(0,120)}});
