@@ -81,6 +81,17 @@ async function initDb() {
       content VARCHAR(2000) NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE INDEX IF NOT EXISTS messages_channel_created ON messages(channel_id, created_at DESC);
+    ALTER TABLE messages ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ;
+    CREATE TABLE IF NOT EXISTS message_reactions (
+      id BIGSERIAL PRIMARY KEY,
+      message_id BIGINT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+      user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      emoji VARCHAR(16) NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE(message_id,user_id,emoji)
+    );
+    CREATE INDEX IF NOT EXISTS message_reactions_message ON message_reactions(message_id);
+
     CREATE TABLE IF NOT EXISTS friend_requests (
       id BIGSERIAL PRIMARY KEY,
       requester_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -244,8 +255,14 @@ app.get("/api/channels/:id/messages", auth, async (req,res) => {
   try {
     const access = await query("SELECT 1 FROM memberships m JOIN channels c ON c.community_id=m.community_id WHERE m.user_id=$1 AND c.id=$2",[req.user.id,req.params.id]);
     if (!access.rowCount) return res.status(403).json({error:"Нет доступа"});
-    const r = await query(`SELECT m.id,m.content,m.created_at,u.id AS user_id,u.username,u.avatar FROM messages m JOIN users u ON u.id=m.user_id WHERE m.channel_id=$1 ORDER BY m.created_at DESC LIMIT 60`,[req.params.id]);
-    res.json({messages:r.rows.reverse()});
+    const r = await query("SELECT m.id,m.content,m.created_at,m.edited_at,u.id AS user_id,u.username,u.avatar FROM messages m JOIN users u ON u.id=m.user_id WHERE m.channel_id=$1 ORDER BY m.created_at DESC LIMIT 60",[req.params.id]);
+    const messages=r.rows.reverse();
+    const ids=messages.map(m=>m.id);
+    if(ids.length){
+      const reactions=await query("SELECT message_id,emoji,COUNT(*)::int AS count,BOOL_OR(user_id=$2) AS reacted FROM message_reactions WHERE message_id=ANY($1::bigint[]) GROUP BY message_id,emoji ORDER BY emoji",[ids,req.user.id]);
+      for(const m of messages)m.reactions=reactions.rows.filter(x=>String(x.message_id)===String(m.id));
+    }
+    res.json({messages});
   } catch { res.status(503).json({error:"База данных недоступна"}); }
 });
 app.post("/api/channels/:id/messages", auth, async (req,res) => {
@@ -261,6 +278,46 @@ app.post("/api/channels/:id/messages", auth, async (req,res) => {
   } catch { res.status(503).json({error:"Не удалось отправить сообщение"}); }
 });
 
+
+app.patch("/api/channels/:channelId/messages/:messageId", auth, async (req,res) => {
+  const content=String(req.body.content||"").trim();
+  if(!content||content.length>2000)return res.status(400).json({error:"Сообщение должно быть от 1 до 2000 символов"});
+  try{
+    const access=await query("SELECT m.user_id,mb.role FROM messages m JOIN channels c ON c.id=m.channel_id JOIN memberships mb ON mb.community_id=c.community_id AND mb.user_id=$3 WHERE m.id=$1 AND m.channel_id=$2",[req.params.messageId,req.params.channelId,req.user.id]);
+    if(!access.rowCount)return res.status(404).json({error:"Сообщение не найдено"});
+    const owner=String(access.rows[0].user_id)===String(req.user.id);
+    if(!owner&&!["owner","admin","moderator"].includes(access.rows[0].role))return res.status(403).json({error:"Недостаточно прав"});
+    const updated=await query("UPDATE messages SET content=$1,edited_at=NOW() WHERE id=$2 AND channel_id=$3 RETURNING id,channel_id,content,created_at,edited_at,user_id",[content,req.params.messageId,req.params.channelId]);
+    const message={...updated.rows[0],user_id:String(updated.rows[0].user_id)};
+    io.to("channel:"+req.params.channelId).emit("message:updated",message);
+    res.json({message});
+  }catch{res.status(503).json({error:"Не удалось изменить сообщение"});}
+});
+app.delete("/api/channels/:channelId/messages/:messageId", auth, async (req,res) => {
+  try{
+    const access=await query("SELECT m.user_id,mb.role FROM messages m JOIN channels c ON c.id=m.channel_id JOIN memberships mb ON mb.community_id=c.community_id AND mb.user_id=$3 WHERE m.id=$1 AND m.channel_id=$2",[req.params.messageId,req.params.channelId,req.user.id]);
+    if(!access.rowCount)return res.status(404).json({error:"Сообщение не найдено"});
+    const owner=String(access.rows[0].user_id)===String(req.user.id);
+    if(!owner&&!["owner","admin","moderator"].includes(access.rows[0].role))return res.status(403).json({error:"Недостаточно прав"});
+    await query("DELETE FROM messages WHERE id=$1 AND channel_id=$2",[req.params.messageId,req.params.channelId]);
+    io.to("channel:"+req.params.channelId).emit("message:deleted",{id:String(req.params.messageId),channel_id:String(req.params.channelId)});
+    res.json({deleted:true});
+  }catch{res.status(503).json({error:"Не удалось удалить сообщение"});}
+});
+app.post("/api/channels/:channelId/messages/:messageId/reactions", auth, async (req,res) => {
+  const emoji=String(req.body.emoji||"").trim();
+  if(!emoji||Array.from(emoji).length>8||/[\\u0000-\\u001f]/u.test(emoji))return res.status(400).json({error:"Некорректная реакция"});
+  try{
+    const access=await query("SELECT 1 FROM messages m JOIN channels c ON c.id=m.channel_id JOIN memberships mb ON mb.community_id=c.community_id WHERE m.id=$1 AND m.channel_id=$2 AND mb.user_id=$3",[req.params.messageId,req.params.channelId,req.user.id]);
+    if(!access.rowCount)return res.status(404).json({error:"Сообщение не найдено"});
+    const existing=await query("DELETE FROM message_reactions WHERE message_id=$1 AND user_id=$2 AND emoji=$3 RETURNING id",[req.params.messageId,req.user.id,emoji]);
+    if(!existing.rowCount)await query("INSERT INTO message_reactions(message_id,user_id,emoji) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",[req.params.messageId,req.user.id,emoji]);
+    const reactions=await query("SELECT emoji,COUNT(*)::int AS count,BOOL_OR(user_id=$2) AS reacted FROM message_reactions WHERE message_id=$1 GROUP BY emoji ORDER BY emoji",[req.params.messageId,req.user.id]);
+    const payload={id:String(req.params.messageId),channel_id:String(req.params.channelId),reactions:reactions.rows};
+    io.to("channel:"+req.params.channelId).emit("message:reactions",payload);
+    res.json({reactions:reactions.rows});
+  }catch{res.status(503).json({error:"Не удалось сохранить реакцию"});}
+});
 
 app.get("/api/friends", auth, async (req,res) => {
   try {
