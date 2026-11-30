@@ -73,6 +73,23 @@ async function initDb() {
       content VARCHAR(2000) NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE INDEX IF NOT EXISTS messages_channel_created ON messages(channel_id, created_at DESC);
+    CREATE TABLE IF NOT EXISTS friend_requests (
+      id BIGSERIAL PRIMARY KEY,
+      requester_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      recipient_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      status VARCHAR(16) NOT NULL DEFAULT 'pending',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE(requester_id, recipient_id),
+      CHECK(requester_id <> recipient_id)
+    );
+    CREATE TABLE IF NOT EXISTS dm_messages (
+      id BIGSERIAL PRIMARY KEY,
+      sender_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      recipient_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      content VARCHAR(2000) NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS dm_pair_created ON dm_messages(sender_id, recipient_id, created_at);
   `);
 }
 function auth(req, res, next) {
@@ -202,11 +219,71 @@ app.post("/api/channels/:id/messages", auth, async (req,res) => {
   } catch { res.status(503).json({error:"Не удалось отправить сообщение"}); }
 });
 
+
+app.get("/api/friends", auth, async (req,res) => {
+  try {
+    const [friends, incoming, outgoing] = await Promise.all([
+      query(`SELECT u.id,u.username,u.avatar,u.status FROM friend_requests f JOIN users u ON u.id=CASE WHEN f.requester_id=$1 THEN f.recipient_id ELSE f.requester_id END WHERE (f.requester_id=$1 OR f.recipient_id=$1) AND f.status='accepted' ORDER BY lower(u.username)`,[req.user.id]),
+      query(`SELECT f.id,u.id AS user_id,u.username,u.avatar FROM friend_requests f JOIN users u ON u.id=f.requester_id WHERE f.recipient_id=$1 AND f.status='pending' ORDER BY f.created_at DESC`,[req.user.id]),
+      query(`SELECT f.id,u.id AS user_id,u.username,u.avatar FROM friend_requests f JOIN users u ON u.id=f.recipient_id WHERE f.requester_id=$1 AND f.status='pending' ORDER BY f.created_at DESC`,[req.user.id])
+    ]);
+    res.json({friends:friends.rows,incoming:incoming.rows,outgoing:outgoing.rows});
+  } catch { res.status(503).json({error:"Не удалось загрузить друзей"}); }
+});
+app.post("/api/friends/request", auth, async (req,res) => {
+  const username=String(req.body.username||"").trim().toLowerCase();
+  if(!username) return res.status(400).json({error:"Введи ник друга"});
+  try {
+    const target=await query("SELECT id,username FROM users WHERE lower(username)=$1",[username]);
+    if(!target.rowCount) return res.status(404).json({error:"Пользователь не найден"});
+    const id=target.rows[0].id;
+    if(String(id)===String(req.user.id)) return res.status(400).json({error:"Нельзя добавить самого себя"});
+    const existing=await query("SELECT id,status,requester_id FROM friend_requests WHERE (requester_id=$1 AND recipient_id=$2) OR (requester_id=$2 AND recipient_id=$1) ORDER BY id DESC LIMIT 1",[req.user.id,id]);
+    if(existing.rowCount && existing.rows[0].status==="accepted") return res.status(409).json({error:"Вы уже друзья"});
+    if(existing.rowCount && existing.rows[0].status==="pending") {
+      if(String(existing.rows[0].requester_id)===String(id)) {
+        await query("UPDATE friend_requests SET status='accepted' WHERE id=$1",[existing.rows[0].id]);
+        return res.json({message:"Заявка принята",accepted:true});
+      }
+      return res.status(409).json({error:"Заявка уже отправлена"});
+    }
+    await query("INSERT INTO friend_requests(requester_id,recipient_id) VALUES($1,$2)",[req.user.id,id]);
+    res.status(201).json({message:"Заявка отправлена"});
+  } catch { res.status(503).json({error:"Не удалось отправить заявку"}); }
+});
+app.post("/api/friends/:id/accept", auth, async (req,res) => {
+  try {
+    const r=await query("UPDATE friend_requests SET status='accepted' WHERE id=$1 AND recipient_id=$2 AND status='pending' RETURNING id",[req.params.id,req.user.id]);
+    if(!r.rowCount) return res.status(404).json({error:"Заявка не найдена"});
+    res.json({ok:true});
+  } catch { res.status(503).json({error:"Не удалось принять заявку"}); }
+});
+app.get("/api/dms/:userId", auth, async (req,res) => {
+  try {
+    const f=await query("SELECT 1 FROM friend_requests WHERE status='accepted' AND ((requester_id=$1 AND recipient_id=$2) OR (requester_id=$2 AND recipient_id=$1))",[req.user.id,req.params.userId]);
+    if(!f.rowCount) return res.status(403).json({error:"Личные сообщения доступны только друзьям"});
+    const r=await query(`SELECT m.id,m.content,m.created_at,m.sender_id,u.username FROM dm_messages m JOIN users u ON u.id=m.sender_id WHERE (m.sender_id=$1 AND m.recipient_id=$2) OR (m.sender_id=$2 AND m.recipient_id=$1) ORDER BY m.created_at DESC LIMIT 100`,[req.user.id,req.params.userId]);
+    res.json({messages:r.rows.reverse()});
+  } catch { res.status(503).json({error:"Не удалось загрузить переписку"}); }
+});
+app.post("/api/dms/:userId", auth, async (req,res) => {
+  const content=String(req.body.content||"").trim();
+  if(!content||content.length>2000) return res.status(400).json({error:"Сообщение должно быть от 1 до 2000 символов"});
+  try {
+    const f=await query("SELECT 1 FROM friend_requests WHERE status='accepted' AND ((requester_id=$1 AND recipient_id=$2) OR (requester_id=$2 AND recipient_id=$1))",[req.user.id,req.params.userId]);
+    if(!f.rowCount) return res.status(403).json({error:"Сначала добавь пользователя в друзья"});
+    const r=await query("INSERT INTO dm_messages(sender_id,recipient_id,content) VALUES($1,$2,$3) RETURNING id,content,created_at,sender_id",[req.user.id,req.params.userId,content]);
+    const msg={...r.rows[0],username:req.user.username};
+    io.to("user:"+req.params.userId).emit("dm:new",msg);
+    res.status(201).json({message:msg});
+  } catch { res.status(503).json({error:"Не удалось отправить сообщение"}); }
+});
+
 io.use((socket,next) => {
   try { socket.user = jwt.verify(socket.handshake.auth?.token || "", JWT_SECRET); next(); }
   catch { next(new Error("unauthorized")); }
 });
-io.on("connection", socket => {
+io.on("connection", socket => {\n  socket.join("user:"+socket.user.id);\n  socket.on("dm:send",()=>{});
   socket.on("channel:join", async channelId => {
     try {
       const r = await query("SELECT 1 FROM channels c JOIN memberships m ON m.community_id=c.community_id WHERE c.id=$1 AND m.user_id=$2",[channelId,socket.user.id]);
