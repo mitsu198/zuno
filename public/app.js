@@ -188,7 +188,7 @@ function voicePeer(socketId){
         tile.append(video,label);$("#voiceScreenTiles").append(tile);
       }
       const video=tile.querySelector("video");
-      if(video){video.srcObject=e.streams[0];video.play().catch(()=>{});tile.classList.remove("hidden")}
+      if(video){video.srcObject=e.streams?.[0]||new MediaStream([e.track]);video.play().catch(()=>{});tile.classList.remove("hidden")}
       e.track.onmute=()=>tile?.classList.add("hidden");
       e.track.onunmute=()=>tile?.classList.remove("hidden");
       return;
