@@ -263,7 +263,7 @@ $("#messageInput").addEventListener("input",()=>{
   },1100);
 });
 $("#messageForm").onsubmit=async e=>{
-  e.preventDefault();const content=$("#messageInput").value.trim();if(!content||(!state.channel&&!state.dmUser))return;$("#messageInput").value="";if(state.typingActive){state.typingActive=false;clearTimeout(state.typingTimeout);state.socket?.emit("typing:stop",{channelId:state.channel?.id})}
+  e.preventDefault();const content=$("#messageInput").value.trim();if(!content||(!state.channel&&!state.dmUser))return;$("#messageInput").value="";if(state.typingActive){state.typingActive=false;clearTimeout(state.typingTimeout);state.socket?.emit(state.dmUser?"dm:typing:stop":"typing:stop",state.dmUser?{toUserId:state.dmUser.id}:{channelId:state.channel?.id})}
   try{
     const url=state.dmUser?"/api/dms/"+state.dmUser.id:"/api/channels/"+state.channel.id+"/messages";
     const payload={content};if(state.channel&&state.replyTo)payload.reply_to=state.replyTo.id;
