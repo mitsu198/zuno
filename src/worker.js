@@ -355,6 +355,11 @@ export default {
       ]);
       const stats = { friends: friends?.total || 0, communities: communities?.total || 0, messages: (channelMessages?.total || 0) + (directMessages?.total || 0) };
       profile.stats = stats;
+      const xp = stats.messages * 5 + stats.friends * 25 + stats.communities * 50;
+      const level = Math.floor(Math.sqrt(xp / 100)) + 1;
+      const levelStart = (level - 1) * (level - 1) * 100;
+      const nextLevel = level * level * 100;
+      profile.progress = { xp, level, current: xp - levelStart, required: nextLevel - levelStart, percent: Math.min(100, Math.floor(((xp - levelStart) / (nextLevel - levelStart)) * 100)) };
       profile.achievements = [
         { id: "hello", icon: "✉", title: "Первое слово", description: "Отправь первое сообщение", unlocked: stats.messages >= 1 },
         { id: "talkative", icon: "💬", title: "На одной волне", description: "Отправь 100 сообщений", unlocked: stats.messages >= 100 },
