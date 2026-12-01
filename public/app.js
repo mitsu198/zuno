@@ -1,5 +1,5 @@
 const $ = s => document.querySelector(s);
-const state = { token: localStorage.getItem("zuno_token"), user: null, communities: [], community: null, channels: [], channel: null, dmUser: null, friendsMode: false, socket: null, call: null, mode: "login", voiceRoom: null, voiceStream: null, voicePeers: new Map(), voiceScreenStream: null, voiceScreenSenders: new Map(), voiceMembers: [], voiceAudioContext: null, voiceMeters: new Map(), voiceMeterFrame: null, preferences: {}, replyTo: null };
+const state = { token: localStorage.getItem("zuno_token"), user: null, communities: [], community: null, channels: [], channel: null, dmUser: null, friendsMode: false, socket: null, call: null, mode: "login", voiceRoom: null, voiceStream: null, voicePeers: new Map(), voiceScreenStream: null, voiceScreenSenders: new Map(), voiceMembers: [], voiceAudioContext: null, voiceMeters: new Map(), voiceMeterFrame: null, preferences: {}, replyTo: null, friendPresence: new Map(), typingPeers: new Map(), typingTimeout: null, typingActive: false };
 const api = async (url, options={}) => {
   const res = await fetch(url,{...options,headers:{"Content-Type":"application/json",...(state.token?{Authorization:"Bearer "+state.token}:{}),...(options.headers||{})}});
   const data = await res.json().catch(()=>({}));
@@ -14,6 +14,7 @@ function showChat(){
   $("#authView").classList.add("hidden");$("#chatView").classList.remove("hidden");
   $("#profileName").textContent=state.user.username;$("#memberName").textContent=state.user.username;
   $("#miniAvatar").textContent=initials(state.user.username);$("#profileAvatar").textContent=initials(state.user.username);
+  const statusSelect=$("#statusSelect");if(statusSelect)statusSelect.value=state.user.status||"online";
 }
 function setMode(mode){
   state.mode=mode;$("#authForm").classList.remove("hidden");$("#switchAuth").classList.remove("hidden");
@@ -49,6 +50,9 @@ async function bootChat(){
     state.socket.on("message:new",m=>{if(!state.dmUser&&state.channel&&String(m.channel_id)===String(state.channel.id))appendMessage(m)});
     state.socket.on("connect_error",()=>toast("Соединение потеряно. Переподключаемся…"));
     state.socket.on("connect",()=>{if(state.channel)state.socket.emit("channel:join",state.channel.id)});
+    state.socket.on("presence:list",d=>{(d.users||[]).forEach(u=>setFriendPresence(u.userId,u.status))});
+    state.socket.on("presence:update",d=>setFriendPresence(d.userId,d.status));
+    state.socket.on("typing:update",receiveTypingUpdate);
     state.socket.on("message:updated",m=>{
       if(!state.dmUser&&state.channel&&String(m.channel_id)===String(state.channel.id)){
         const el=$('#messageList').querySelector('[data-id="'+m.id+'"]');
@@ -74,6 +78,49 @@ async function bootChat(){
 
   }catch(e){toast(e.message)}
 }
+function presenceText(status){return ({online:"В сети",idle:"Отошёл",dnd:"Не беспокоить",offline:"Не в сети",invisible:"Невидимый"})[status]||"Не в сети"}
+function setFriendPresence(userId,status){
+  const id=String(userId);state.friendPresence.set(id,status);
+  const row=document.querySelector('#friendsList [data-user-id="'+id+'"]');
+  const small=row?.querySelector(".friend-info small");if(small)small.textContent=presenceText(status);
+}
+function renderTypingIndicator(){
+  const el=$("#typingIndicator");if(!el)return;
+  const names=[...state.typingPeers.values()].map(x=>x.username).filter(Boolean);
+  if(!names.length){el.classList.add("hidden");el.textContent="";return;}
+  el.classList.remove("hidden");
+  el.textContent=names.length===1?names[0]+" печатает…":names.length===2?names[0]+" и "+names[1]+" печатают…":"Несколько человек печатают…";
+}
+function receiveTypingUpdate(data){
+  const isChannel=data.channelId!==undefined;
+  if(isChannel){if(!state.channel||state.dmUser||String(state.channel.id)!==String(data.channelId))return;}
+  else if(!state.dmUser||String(state.dmUser.id)!==String(data.fromUserId))return;
+  const id=String(isChannel?data.userId:data.fromUserId);
+  const previous=state.typingPeers.get(id);if(previous?.timer)clearTimeout(previous.timer);
+  if(!data.typing){state.typingPeers.delete(id);renderTypingIndicator();return;}
+  const timer=setTimeout(()=>{state.typingPeers.delete(id);renderTypingIndicator()},3500);
+  state.typingPeers.set(id,{username:data.username||"Кто-то",timer});renderTypingIndicator();
+}
+function stopTyping(){
+  if(state.typingTimeout)clearTimeout(state.typingTimeout);state.typingTimeout=null;
+  if(state.typingActive&&state.socket?.connected){
+    if(state.channel)state.socket.emit("typing:stop",{channelId:state.channel.id});
+    else if(state.dmUser)state.socket.emit("typing:stop",{toUserId:state.dmUser.id});
+  }
+  state.typingActive=false;
+}
+function notifyTyping(){
+  if(!state.channel&&!state.dmUser)return;
+  if(!$("#messageInput").value.trim()){stopTyping();return;}
+  if(!state.typingActive&&state.socket?.connected){
+    if(state.channel)state.socket.emit("typing:start",{channelId:state.channel.id});
+    else if(state.dmUser)state.socket.emit("typing:start",{toUserId:state.dmUser.id});
+    state.typingActive=true;
+  }
+  if(state.typingTimeout)clearTimeout(state.typingTimeout);
+  state.typingTimeout=setTimeout(stopTyping,1400);
+}
+$("#messageInput").addEventListener("input",notifyTyping);
 function showWelcome(){
   $("#welcome").classList.remove("hidden");$("#messageList").classList.add("hidden");$("#messageForm").classList.add("hidden");
   $("#channelTitle").textContent="начало";$("#communityName").textContent="ZUNO";$("#channelList").innerHTML="";
@@ -104,6 +151,8 @@ function showMessageLoading(){
   }
 }
 async function selectChannel(ch){
+  stopTyping();if(state.channel&&state.socket)state.socket.emit("channel:leave",state.channel.id);
+  state.typingPeers.forEach(x=>clearTimeout(x.timer));state.typingPeers.clear();renderTypingIndicator();
   $("#startAudioCall").classList.add("hidden");$("#startVideoCall").classList.add("hidden");
   closeMobileSidebar();state.dmUser=null;state.friendsMode=false;state.channel=ch;state.replyTo=null;$("#friendsView").classList.add("hidden");$("#welcome").classList.add("hidden");$("#messageList").classList.remove("hidden");$("#messageForm").classList.remove("hidden");
   $("#channelTitle").textContent=ch.name;$("#messageInput").placeholder="Написать в #"+ch.name+"...";
@@ -120,13 +169,21 @@ async function selectChannel(ch){
     if(state.channel&&String(state.channel.id)===selectedChannelId){$("#messageList").innerHTML="";toast(e.message)}
   }
 }
+function showReactionPicker(messageId,actions){
+  const existing=actions.querySelector(".message-emoji-picker");if(existing){existing.remove();return;}
+  document.querySelectorAll(".message-emoji-picker").forEach(p=>p.remove());
+  const picker=document.createElement("div");picker.className="message-emoji-picker";
+  ["👍","❤️","😂","😮","😢","🔥","🎉","👏"].forEach(emoji=>{const b=document.createElement("button");b.type="button";b.textContent=emoji;b.title="Поставить "+emoji;b.onclick=()=>{toggleReaction(messageId,emoji);picker.remove()};picker.append(b)});
+  actions.append(picker);
+}
 function renderMessageReactions(el,reactions=[]){
   let row=el.querySelector(".message-reactions");
   if(!row){row=document.createElement("div");row.className="message-reactions";el.querySelector(".message-body").append(row)}
   row.innerHTML="";
   reactions.forEach(r=>{
     const b=document.createElement("button");b.type="button";b.className="reaction-chip"+(r.reacted?" reacted":"");
-    b.textContent=r.emoji+" "+r.count;b.title="Поставить или убрать реакцию";
+    b.textContent=r.emoji+" "+r.count;
+    const names=(r.users||[]).map(u=>"@"+u.username);b.title=names.length?names.join(", "):"Поставить или убрать реакцию";
     b.onclick=()=>toggleReaction(el.dataset.id,r.emoji);row.append(b);
   });
 }
@@ -165,7 +222,7 @@ function appendMessage(m){
   if(!state.dmUser){
     const actions=document.createElement("div");actions.className="message-actions";
     const reply=document.createElement("button");reply.type="button";reply.textContent="↩";reply.title="Ответить";reply.onclick=()=>{state.replyTo={id:m.id,username:m.user?.username||m.username||"Участник",content:m.content};$("#messageInput").placeholder="Ответ "+state.replyTo.username+"…";$("#messageInput").focus()};actions.append(reply);
-    const react=document.createElement("button");react.type="button";react.textContent="☺";react.title="Добавить реакцию";react.onclick=()=>toggleReaction(m.id,"👍");actions.append(react);
+    const react=document.createElement("button");react.type="button";react.textContent="☺";react.title="Добавить реакцию";react.onclick=()=>showReactionPicker(m.id,actions);actions.append(react);
     if(own||["owner","admin","moderator"].includes(state.community?.role)){
       const edit=document.createElement("button");edit.type="button";edit.textContent="✎";edit.title="Изменить сообщение";edit.onclick=()=>editMessage(m.id,m.content);actions.append(edit);
       const del=document.createElement("button");del.type="button";del.textContent="⌫";del.title="Удалить сообщение";del.onclick=()=>deleteMessage(m.id);actions.append(del);
@@ -184,7 +241,7 @@ function appendMessage(m){
   $("#messageList").append(el);$("#messageList").scrollTop=$("#messageList").scrollHeight;
 }
 $("#messageForm").onsubmit=async e=>{
-  e.preventDefault();const content=$("#messageInput").value.trim();if(!content||(!state.channel&&!state.dmUser))return;$("#messageInput").value="";
+  e.preventDefault();stopTyping();const content=$("#messageInput").value.trim();if(!content||(!state.channel&&!state.dmUser))return;$("#messageInput").value="";
   try{
     const url=state.dmUser?"/api/dms/"+state.dmUser.id:"/api/channels/"+state.channel.id+"/messages";
     const payload={content};if(state.channel&&state.replyTo)payload.reply_to=state.replyTo.id;
@@ -328,6 +385,8 @@ $("#voiceMute").onclick=()=>{const t=state.voiceStream?.getAudioTracks()[0];if(!
 
 
 async function showFriends(){
+  stopTyping();if(state.channel&&state.socket)state.socket.emit("channel:leave",state.channel.id);
+  state.typingPeers.forEach(x=>clearTimeout(x.timer));state.typingPeers.clear();renderTypingIndicator();
   $("#startAudioCall").classList.add("hidden");$("#startVideoCall").classList.add("hidden");
   closeMobileSidebar();state.friendsMode=true;state.dmUser=null;state.channel=null;
   $("#welcome").classList.add("hidden");$("#messageList").classList.add("hidden");$("#messageForm").classList.add("hidden");
@@ -338,9 +397,9 @@ async function showFriends(){
     $("#friendsList").innerHTML="";$("#incomingList").innerHTML="";
     if(!d.friends.length)$("#friendsList").innerHTML='<p class="empty-friends">Пока здесь пусто. Добавь друга по никнейму.</p>';
     d.friends.forEach(f=>{
-      const row=document.createElement("button");row.className="friend-row";
+      const row=document.createElement("button");row.className="friend-row";row.dataset.userId=String(f.id);
       const av=document.createElement("span");av.className="user-avatar";av.textContent=initials(f.username);
-      const info=document.createElement("span");info.className="friend-info";const name=document.createElement("b");name.textContent=f.username;const status=document.createElement("small");status.textContent=f.status==="online"?"В сети":"Не в сети";info.append(name,status);
+      const info=document.createElement("span");info.className="friend-info";const name=document.createElement("b");name.textContent=f.username;const status=document.createElement("small");status.textContent=presenceText(state.friendPresence.get(String(f.id))||f.status);info.append(name,status);
       const dm=document.createElement("span");dm.className="friend-dm";dm.textContent="Написать ↗";row.append(av,info,dm);row.onclick=()=>openDm(f);$("#friendsList").append(row);
     });
     if(!d.incoming.length)$("#incomingList").innerHTML='<p class="empty-friends">Нет новых заявок.</p>';
@@ -353,6 +412,8 @@ async function showFriends(){
   }catch(e){toast(e.message)}
 }
 async function openDm(friend){
+  stopTyping();if(state.channel&&state.socket)state.socket.emit("channel:leave",state.channel.id);
+  state.typingPeers.forEach(x=>clearTimeout(x.timer));state.typingPeers.clear();renderTypingIndicator();
   state.dmUser=friend;state.channel=null;state.friendsMode=false;
   $("#startAudioCall").classList.remove("hidden");$("#startVideoCall").classList.remove("hidden");
   $("#friendsView").classList.add("hidden");$("#welcome").classList.add("hidden");
@@ -480,6 +541,13 @@ $("#callCamera").onclick=()=>{
   $("#callCamera").classList.toggle("muted",!t.enabled);$("#callCamera").textContent=t.enabled?"Камера":"Камера выкл.";
 };
 
+$("#statusSelect")?.addEventListener("change",async()=>{
+  const status=$("#statusSelect").value;
+  try{
+    const d=await api("/api/me/profile",{method:"PATCH",body:JSON.stringify({bio:state.user?.bio||"",custom_status:state.user?.custom_status||"",status})});
+    state.user={...state.user,...d.user};toast("Статус: "+presenceText(status));
+  }catch(e){toast(e.message);$("#statusSelect").value=state.user?.status||"online"}
+});
 function applyTheme(theme){
   const value=theme==="light"?"light":"dark";
   document.documentElement.dataset.theme=value;
@@ -494,7 +562,7 @@ async function openSettings(){
   if(status===null)return;
   try{
     const d=await api("/api/me/profile",{method:"PATCH",body:JSON.stringify({bio,custom_status,status})});
-    state.user={...state.user,...d.user};
+    state.user={...state.user,...d.user};if($("#statusSelect"))$("#statusSelect").value=status;
     const light=confirm("Включить светлую тему? Нажми «Отмена», чтобы оставить тёмную.");
     const selected=light?"light":"dark";applyTheme(selected);
     await api("/api/me/preferences",{method:"PATCH",body:JSON.stringify({key:"theme",value:selected})});
@@ -508,7 +576,7 @@ async function openOwnProfile(){
     const d=await api("/api/me");state.user={...state.user,...d.user};
     const p=d.user;$("#profileCardName").textContent=p.username||"Пользователь";
     $("#profileCardAvatar").textContent=initials(p.username||"Z");
-    $("#profileCardStatus").textContent=({online:"В сети",idle:"Не активен",dnd:"Не беспокоить",invisible:"Невидимый"})[p.status]||"В сети";
+    $("#profileCardStatus").textContent=({online:"В сети",idle:"Отошёл",dnd:"Не беспокоить",invisible:"Невидимый",offline:"Не в сети"})[p.status]||"В сети";
     $("#profileCardBio").textContent=p.bio||"Пока ничего не рассказал о себе.";
     $("#profileCardCustom").textContent=p.custom_status||"Статус не установлен";
     $("#profileCardSince").textContent=p.created_at?"В ZUNO с "+new Date(p.created_at).toLocaleDateString("ru-RU"):"";
