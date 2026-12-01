@@ -743,6 +743,10 @@ function renderProfileAchievements(items){
     const title=document.createElement("b");title.textContent=item.title||"Достижение";
     const description=document.createElement("small");description.textContent=item.description||"";
     body.append(title,description);
+    const progress=document.createElement("div");progress.className="achievement-progress";
+    const fill=document.createElement("span");fill.style.width=(item.target?Math.min(100,Math.floor((item.current/item.target)*100)):0)+"%";
+    const count=document.createElement("small");count.className="achievement-progress-count";count.textContent=String(item.current??0)+" / "+String(item.target??1);
+    progress.append(fill);body.append(progress,count);
     const stateMark=document.createElement("span");stateMark.className="achievement-state";stateMark.textContent=item.unlocked?"✓":"🔒";
     card.append(icon,body,stateMark);root.append(card);
   });
