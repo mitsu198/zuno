@@ -316,3 +316,10 @@ button,.icon-btn,.community-icon,.channel-item,.voice-room-item{touch-action:man
 .friend-row{gap:12px}
 .friend-row .friend-info{min-width:0;flex:1}
 @media(max-width:680px){.dm-unread-badge{min-width:20px;height:20px}}
+
+/* DM conversation navigation and read receipts */
+.dm-back-button{width:32px;height:32px;flex:0 0 32px;border:1px solid #ffffff16;border-radius:10px;background:#ffffff08;color:#c9c4ff;font-size:20px;cursor:pointer;transition:background .18s,transform .18s}
+.dm-back-button:hover{background:#806cf026;transform:translateX(-2px)}
+.dm-read-status{display:block;margin-top:5px;color:#77829b;font-size:10px;text-align:right}
+.dm-read-status.is-read{color:#9d8bff}
+@media(max-width:680px){.dm-back-button{width:30px;height:30px;flex-basis:30px}.crumb{min-width:0}.crumb b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
