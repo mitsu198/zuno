@@ -746,6 +746,9 @@ async function openProfile(userId=null){
     $("#profileCardHandle").textContent="@"+(p.username||"user");
     $("#profileCardStatus").textContent=p.custom_status||"";
     $("#profileCardBio").textContent=p.bio||"Пользователь пока ничего не рассказал о себе.";
+    $("#profileFriendCount").textContent=String(p.stats?.friends??0);
+    $("#profileCommunityCount").textContent=String(p.stats?.communities??0);
+    $("#profileMessageCount").textContent=String(p.stats?.messages??0);
     $("#profileCardSince").textContent=p.created_at?new Date(p.created_at).toLocaleDateString("ru-RU",{day:"numeric",month:"long",year:"numeric"}):"Недавно";
     $("#profileCardBanner").style.backgroundImage=p.banner?"linear-gradient(180deg,#14141a22,#14141a88),url('"+p.banner+"')":"";
     paintProfileAvatar($("#profileCardAvatar"),p.avatar,p.username);
@@ -758,12 +761,10 @@ async function openProfile(userId=null){
     $("#profileEditToggle").classList.toggle("hidden",!own);
     $("#profileReadView").classList.remove("hidden");$("#profileEditPanel").classList.add("hidden");
     if(own){
-      try{const f=await api("/api/friends");$("#profileFriendCount").textContent=String(f.friends.length)}catch{$("#profileFriendCount").textContent="—"}
       $("#profileEditStatus").value=p.custom_status||"";
       $("#profileEditBio").value=p.bio||"";
       $("#profileEditPresence").value=p.status||"online";
     }else{
-      $("#profileFriendCount").textContent="—";
       let isFriend=false;
       try{const friends=await api("/api/friends");isFriend=(friends.friends||[]).some(friend=>String(friend.id)===String(p.id));}catch{}
       const messageButton=$("#profileMessageButton"),friendButton=$("#profileFriendButton");
