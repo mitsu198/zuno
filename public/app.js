@@ -572,7 +572,7 @@ function makePeerConnection(){
   if(!c.cameraSender)c.cameraSender=c.pc.addTransceiver("video",{direction:"sendrecv"}).sender;
   c.pc.onicecandidate=e=>{if(e.candidate)state.socket.emit("call:signal",{callId:c.callId,payload:{candidate:e.candidate}})};
   c.pc.ontrack=e=>{
-    c.remoteStream=e.streams[0];$("#remoteVideo").srcObject=c.remoteStream;$("#remoteAudio").srcObject=c.remoteStream;$("#callVideoStage").classList.add("has-remote");
+    c.remoteStream=e.streams[0]||c.remoteStream||new MediaStream();if(!e.streams[0]&&!c.remoteStream.getTracks().includes(e.track))c.remoteStream.addTrack(e.track);$("#remoteVideo").srcObject=c.remoteStream;$("#remoteAudio").srcObject=c.remoteStream;
     if(c.mode==="video"&&e.track.kind==="video")$("#callVideoStage").classList.add("has-remote");else if(c.mode==="audio")$("#callVideoStage").classList.remove("has-remote");
     if(c.pc.connectionState==="connected"){setCallStatus("На связи");startCallClock(c)}
   };
