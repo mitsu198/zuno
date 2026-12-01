@@ -360,3 +360,11 @@ button,.icon-btn,.community-icon,.channel-item,.voice-room-item{touch-action:man
 .profile-visitor-actions button:disabled{opacity:.55;cursor:not-allowed}
 .profile-presence-label{display:inline-flex;align-items:center;margin:4px 0 12px;padding:5px 9px;border-radius:999px;background:#ffffff0a;border:1px solid var(--zuno-border);font-size:11px;color:var(--muted)}
 @media(max-width:520px){.profile-visitor-actions{flex-direction:column}.profile-visitor-actions .profile-action{width:100%}}
+
+
+/* Profile activity statistics */
+.profile-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.profile-stats>div{min-width:0;text-align:center;padding:13px 8px;border:1px solid var(--zuno-border);border-radius:14px;background:linear-gradient(145deg,#ffffff0a,#ffffff03)}
+.profile-stats>div strong{display:block;font-size:22px;font-weight:800;letter-spacing:-.04em}
+.profile-stats>div small{display:block;margin-top:4px;font-size:9px;letter-spacing:.1em;color:var(--muted)}
+@media(max-width:420px){.profile-stats{gap:6px}.profile-stats>div{padding:10px 4px}.profile-stats>div strong{font-size:19px}.profile-stats>div small{font-size:8px}}
