@@ -1,18 +1,12 @@
 /* ZUNO global motion system — lightweight, accessible and dependency-free */
 (() => {
   const reduceMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-  const pageSelectors = [
-    "#authView", "#chatView", "#welcome", "#friendsView", "#messageList",
-    "#voiceOverlay", "#callOverlay", "#modal", "#profileBackdrop"
-  ].join(",");
+  const pageSelectors = "#authView,#chatView,#welcome,#friendsView,#messageList,#voiceOverlay,#callOverlay,#modal,#profileBackdrop";
+  const closable = "#modal,#voiceOverlay,#callOverlay,#profileBackdrop,#mobileSidebarBackdrop";
 
   function animateShown(el) {
-    if (!(el instanceof HTMLElement) || el.classList.contains("hidden")) {
-      if (el instanceof HTMLElement) delete el.dataset.zunoAnimated;
-      return;
-    }
-    if (reduceMotion() || el.dataset.zunoAnimated === "1") return;
-    if (el.matches(".message,.auth-card,.modal,.voice-panel,.call-panel")) return;
+    if (!(el instanceof HTMLElement) || el.classList.contains("hidden") || reduceMotion()) return;
+    if (el.dataset.zunoAnimated === "1" || el.matches(".message,.auth-card,.modal,.voice-panel,.call-panel")) return;
     el.dataset.zunoAnimated = "1";
     el.classList.remove("zuno-exit");
     el.classList.add("zuno-enter");
@@ -34,14 +28,10 @@
     el.querySelectorAll?.(selectors).forEach(add);
   }
 
-  /* Animate overlays out before display:none is applied. */
-  const closable = "#modal,#voiceOverlay,#callOverlay,#profileBackdrop,#mobileSidebarBackdrop";
   function animateHidden(el) {
-    if (!(el instanceof HTMLElement) || !el.matches(closable) || el.dataset.zunoExiting === "1") return;
-    if (reduceMotion()) return;
+    if (!(el instanceof HTMLElement) || !el.matches(closable) || el.dataset.zunoExiting === "1" || reduceMotion()) return;
     el.dataset.zunoExiting = "1";
-    el.classList.remove("hidden");
-    el.classList.remove("zuno-enter");
+    el.classList.remove("hidden", "zuno-enter");
     el.classList.add("zuno-exit");
     let finished = false;
     const finish = () => {
@@ -49,6 +39,7 @@
       finished = true;
       el.classList.add("hidden");
       el.classList.remove("zuno-exit");
+      el.dataset.zunoClosed = "1";
       delete el.dataset.zunoExiting;
     };
     el.addEventListener("animationend", finish, { once: true });
@@ -60,22 +51,27 @@
       if (record.type === "attributes" && record.attributeName === "class") {
         const el = record.target;
         if (!(el instanceof HTMLElement)) continue;
-        if (el.classList.contains("hidden")) animateHidden(el);
-        else {
-          el.classList.remove("zuno-exit");
-          if (el.matches(pageSelectors)) animateShown(el);
+        const wasHidden = (record.oldValue || "").split(/\s+/).includes("hidden");
+        const isHidden = el.classList.contains("hidden");
+        if (!wasHidden && isHidden) {
+          if (el.dataset.zunoClosed === "1") delete el.dataset.zunoClosed;
+          else animateHidden(el);
+        } else if (wasHidden && !isHidden && el.dataset.zunoExiting !== "1") {
+          delete el.dataset.zunoClosed;
+          animateShown(el);
         }
       }
       if (record.type === "childList") record.addedNodes.forEach(animateAdded);
     }
   });
-  observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
+  observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeOldValue: true, attributeFilter: ["class"] });
 
   document.addEventListener("click", event => {
     if (reduceMotion()) return;
     const button = event.target.closest("button");
     if (!button || button.disabled || button.classList.contains("modal-close")) return;
     button.classList.remove("zuno-tap");
+    void button.offsetWidth;
     button.classList.add("zuno-tap");
     button.addEventListener("animationend", () => button.classList.remove("zuno-tap"), { once: true });
   }, { passive: true });
