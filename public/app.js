@@ -149,8 +149,8 @@ async function bootChat(){
     state.socket.on("dm:read",d=>{if(state.dmUser&&String(state.dmUser.id)===String(d.readerId)){$("#messageList").querySelectorAll(".dm-read-status").forEach(n=>{n.textContent="Прочитано";n.classList.add("is-read")})}});
     state.socket.on("friend:request",m=>{toast(m.username+" отправил заявку в друзья");if(state.friendsMode)showFriends()});
     state.socket.on("friend:accepted",m=>{toast(m.username+" теперь у тебя в друзьях");if(state.friendsMode)showFriends()});
-    state.socket.on("notification:new",n=>{notificationItems.unshift(n);notificationItems=notificationItems.slice(0,40);renderNotifications();toast("Новое уведомление")});
-    state.socket.on("call:incoming",onIncomingCall);
+    state.socket.on("notification:new",n=>{notificationItems.unshift(n);notificationItems=notificationItems.slice(0,40);renderNotifications();playNotificationTone(n.kind==="friend_request"||n.kind==="friend_accepted"?"friend":"message");showDesktopNotification(n);toast("Новое уведомление")});
+    state.socket.on("call:incoming",data=>{playNotificationTone("call");onIncomingCall(data)});
     state.socket.on("call:ringing",({callId})=>{if(state.call)state.call.callId=callId});
     state.socket.on("call:accepted",onCallAccepted);
     state.socket.on("call:signal",onCallSignal);
@@ -414,6 +414,31 @@ $("#voiceMute").onclick=()=>{const t=state.voiceStream?.getAudioTracks()[0];if(!
 
 let notificationItems=[];
 let dmUnreadByUser={};
+let notificationSoundEnabled=localStorage.getItem("zuno_notification_sound")!=="off";
+let notificationAudioContext=null;
+function syncNotificationControls(){
+  const sound=$("#notificationSoundToggle");if(sound){sound.textContent="Звук: "+(notificationSoundEnabled?"вкл.":"выкл.");sound.setAttribute("aria-pressed",String(notificationSoundEnabled));}
+  const desktop=$("#enableDesktopNotifications");if(desktop){desktop.textContent=("Notification" in window&&Notification.permission==="granted")?"Системные: включены":"Разрешить системные";desktop.disabled=!("Notification" in window);}
+}
+function playNotificationTone(kind="message"){
+  if(!notificationSoundEnabled)return;
+  try{
+    const AudioCtx=window.AudioContext||window.webkitAudioContext;if(!AudioCtx)return;
+    notificationAudioContext=notificationAudioContext||new AudioCtx();
+    if(notificationAudioContext.state==="suspended")notificationAudioContext.resume();
+    const now=notificationAudioContext.currentTime;
+    const osc=notificationAudioContext.createOscillator(),gain=notificationAudioContext.createGain();
+    osc.type="sine";osc.frequency.setValueAtTime(kind==="call"?660:kind==="friend"?560:740,now);
+    osc.frequency.exponentialRampToValueAtTime(kind==="call"?880:kind==="friend"?740:990,now+.12);
+    gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(.075,now+.018);gain.gain.exponentialRampToValueAtTime(.0001,now+.22);
+    osc.connect(gain);gain.connect(notificationAudioContext.destination);osc.start(now);osc.stop(now+.23);
+  }catch(error){console.debug("Notification sound unavailable",error)}
+}
+function showDesktopNotification(n){
+  if(!("Notification" in window)||Notification.permission!=="granted"||document.visibilityState==="visible")return;
+  const label=notificationLabel(n);
+  try{const notice=new Notification("ZUNO · "+label.title,{body:label.body,tag:"zuno-"+n.id});notice.onclick=()=>{window.focus();notice.close();};}catch(error){console.debug("Desktop notification unavailable",error)}
+}
 function notificationLabel(n){
   const who=n.actor?.username||"Пользователь";
   if(n.kind==="friend_request")return {title:"Новая заявка в друзья",body:who+" хочет добавить тебя"};
@@ -449,6 +474,9 @@ async function loadNotifications(){
   catch(e){console.warn("Notifications unavailable",e.message)}
 }
 $("#notificationsButton").onclick=async()=>{$("#notificationsPanel").classList.toggle("hidden");if(!$("#notificationsPanel").classList.contains("hidden"))await loadNotifications()};
+$("#notificationSoundToggle").onclick=()=>{notificationSoundEnabled=!notificationSoundEnabled;localStorage.setItem("zuno_notification_sound",notificationSoundEnabled?"on":"off");syncNotificationControls();if(notificationSoundEnabled)playNotificationTone("message")};
+$("#enableDesktopNotifications").onclick=async()=>{if(!("Notification" in window)){toast("Браузер не поддерживает системные уведомления");return}try{const permission=await Notification.requestPermission();syncNotificationControls();toast(permission==="granted"?"Системные уведомления включены": "Разрешение на уведомления не выдано")}catch(e){toast("Не удалось запросить разрешение")}};
+syncNotificationControls();
 $("#markAllNotifications").onclick=async()=>{
   try{await api("/api/notifications/read-all",{method:"POST"});notificationItems.forEach(n=>n.read_at=n.read_at||new Date().toISOString());renderNotifications()}
   catch(e){toast(e.message)}
