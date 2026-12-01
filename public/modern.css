@@ -394,3 +394,5 @@ button,.icon-btn,.community-icon,.channel-item,.voice-room-item{touch-action:man
 .profile-xp-total b{font-size:13px}.profile-xp-total small{font-size:10px;color:var(--muted)}
 .profile-xp-track{height:8px;overflow:hidden;border-radius:99px;background:#ffffff12}
 .profile-xp-track span{display:block;width:0;height:100%;border-radius:inherit;background:linear-gradient(90deg,#8065ef,#c18bff);box-shadow:0 0 14px #9b7aff88;transition:width .7s cubic-bezier(.2,.8,.2,1)}
+
+.profile-level-top>div:first-child{flex-wrap:wrap}.profile-rank-title{padding:5px 9px;border:1px solid #a68aff55;border-radius:99px;background:#9878f51c;color:#c9b8ff;font-size:10px;font-weight:700;letter-spacing:.04em}.profile-level-card{position:relative;overflow:hidden}.profile-level-card:after{content:"";position:absolute;inset:0 auto 0 0;width:38%;pointer-events:none;background:linear-gradient(110deg,#a88aff08,transparent)}
