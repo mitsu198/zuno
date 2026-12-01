@@ -19,7 +19,7 @@ class ZunoSocket {
 }
 
 const $ = s => document.querySelector(s);
-const state = { token: localStorage.getItem("zuno_token"), user: null, communities: [], community: null, channels: [], channel: null, dmUser: null, friendsMode: false, socket: null, call: null, mode: "login", voiceRoom: null, voiceStream: null, voicePeers: new Map(), voiceScreenStream: null, voiceScreenSenders: new Map(), voiceMembers: [], voiceAudioContext: null, voiceMeters: new Map(), voiceMeterFrame: null, preferences: {}, replyTo: null, typingTimeout: null, typingActive: false, typingHideTimeout: null };
+const state = { token: localStorage.getItem("zuno_token"), user: null, communities: [], community: null, channels: [], channel: null, dmUser: null, friendsMode: false, socket: null, call: null, mode: "login", voiceRoom: null, voiceStream: null, voicePeers: new Map(), voiceScreenStream: null, voiceScreenSenders: new Map(), voiceMembers: [], voiceVolumes: new Map(), voiceAudioContext: null, voiceMeters: new Map(), voiceMeterFrame: null, preferences: {}, replyTo: null, typingTimeout: null, typingActive: false, typingHideTimeout: null };
 const api = async (url, options={}) => {
   const res = await fetch(url,{...options,headers:{"Content-Type":"application/json",...(state.token?{Authorization:"Bearer "+state.token}:{}),...(options.headers||{})}});
   const data = await res.json().catch(()=>({}));
@@ -301,18 +301,33 @@ function renderVoiceMembers(){
   const wrap=$("#voiceParticipants");if(!wrap)return;wrap.innerHTML="";
   const members=[{peerId:"self",username:state.user?.username,self:true},...state.voiceMembers];
   members.forEach(m=>{
-    const card=document.createElement("div");card.className="voice-participant";card.dataset.voiceUser=m.self?"self":m.peerId;
-    const av=document.createElement("span");av.className="user-avatar";av.textContent=initials(m.username||"Z");
-    const name=document.createElement("small");name.textContent=(m.username||"Участник")+(m.self?" (ты)":"");
-    card.append(av,name);wrap.append(card);
-    if(state.voiceMeters.get(m.self?"self":m.peerId)?.speaking)card.classList.add("speaking");
+    const id=m.self?"self":String(m.peerId),card=document.createElement("div");
+    card.className="voice-participant";card.dataset.voiceUser=id;
+    const av=document.createElement("span");av.className="user-avatar voice-member-avatar";av.textContent=initials(m.username||"Z");
+    const info=document.createElement("div");info.className="voice-participant-info";
+    const name=document.createElement("strong");name.textContent=(m.username||"Участник")+(m.self?" (ты)":"");
+    const status=document.createElement("small");status.className="voice-speaking-label";status.textContent=state.voiceMeters.get(id)?.speaking?"Говорит":"На связи";
+    info.append(name,status);card.append(av,info);
+    if(!m.self){
+      const audio=document.getElementById("voice-audio-"+id);
+      const volumeWrap=document.createElement("label");volumeWrap.className="voice-volume";
+      const volumeLabel=document.createElement("span");volumeLabel.textContent="🔊";
+      const volume=document.createElement("input");volume.type="range";volume.min="0";volume.max="100";volume.step="1";
+      const level=state.voiceVolumes.has(id)?state.voiceVolumes.get(id):100;volume.value=String(level);
+      volume.setAttribute("aria-label","Громкость "+(m.username||"участника"));
+      volume.title="Громкость: "+level+"%";
+      volume.oninput=()=>{const value=Number(volume.value);state.voiceVolumes.set(id,value);volume.title="Громкость: "+value+"%";if(audio)audio.volume=value/100};
+      volumeWrap.append(volumeLabel,volume);card.append(volumeWrap);
+      if(audio)audio.volume=level/100;
+    }
+    wrap.append(card);
+    if(state.voiceMeters.get(id)?.speaking)card.classList.add("speaking");
   });
   $("#voiceRoomStatus").textContent="Участников: "+members.length;
-  loadVoiceRooms();
 }
 function startVoiceMeterLoop(){
  if(state.voiceMeterFrame)return;
- const tick=()=>{state.voiceMeterFrame=null;for(const [id,meter] of state.voiceMeters){const samples=new Uint8Array(meter.analyser.fftSize);meter.analyser.getByteTimeDomainData(samples);let sum=0;for(let i=0;i<samples.length;i++){const v=(samples[i]-128)/128;sum+=v*v}const speaking=Math.sqrt(sum/samples.length)>0.035;if(speaking!==meter.speaking){meter.speaking=speaking;const card=document.querySelector('[data-voice-user="'+CSS.escape(id)+'"]');if(card)card.classList.toggle("speaking",speaking)}}if(state.voiceRoom&&state.voiceMeters.size)state.voiceMeterFrame=requestAnimationFrame(tick)};
+ const tick=()=>{state.voiceMeterFrame=null;for(const [id,meter] of state.voiceMeters){const samples=new Uint8Array(meter.analyser.fftSize);meter.analyser.getByteTimeDomainData(samples);let sum=0;for(let i=0;i<samples.length;i++){const v=(samples[i]-128)/128;sum+=v*v}const speaking=Math.sqrt(sum/samples.length)>0.035;if(speaking!==meter.speaking){meter.speaking=speaking;const card=document.querySelector('[data-voice-user="'+CSS.escape(id)+'"]');if(card){card.classList.toggle("speaking",speaking);const label=card.querySelector(".voice-speaking-label");if(label)label.textContent=speaking?"Говорит":"На связи"}}}if(state.voiceRoom&&state.voiceMeters.size)state.voiceMeterFrame=requestAnimationFrame(tick)};
  state.voiceMeterFrame=requestAnimationFrame(tick);
 }
 function attachVoiceMeter(stream,id){
@@ -331,7 +346,7 @@ function attachMeteredRemote(remote){
     }else{
       let audio=document.getElementById("voice-audio-"+peerId);
       if(!audio){audio=document.createElement("audio");audio.id="voice-audio-"+peerId;audio.autoplay=true;audio.playsInline=true;document.body.append(audio)}
-      audio.srcObject=stream;audio.play().catch(()=>{});attachVoiceMeter(stream,peerId);
+      audio.srcObject=stream;audio.volume=(state.voiceVolumes.has(peerId)?state.voiceVolumes.get(peerId):100)/100;audio.play().catch(()=>{});attachVoiceMeter(stream,peerId);
     }
   });
   remote.on("stream-removed",({stream,metadata})=>{
