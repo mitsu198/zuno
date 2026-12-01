@@ -471,9 +471,12 @@ async function showFriends(){
   $("#friendsView").classList.remove("hidden");$("#channelTitle").textContent="Друзья";
   $("#friendNotice").textContent="";
   try{
-    const [d,unreadData]=await Promise.all([api("/api/friends"),api("/api/dms/unread")]);
+    const [d,unreadData,recentData]=await Promise.all([api("/api/friends"),api("/api/dms/unread"),api("/api/dms/recent")]);
     dmUnreadByUser=unreadData.unread||{};
     $("#friendsList").innerHTML="";$("#incomingList").innerHTML="";
+    $("#recentDmsList").innerHTML="";
+    if(!recentData.conversations.length)$("#recentDmsList").innerHTML='<p class="empty-friends">Переписки появятся здесь после первого сообщения.</p>';
+    recentData.conversations.forEach(c=>{const row=document.createElement("button");row.type="button";row.className="recent-dm-row";const avatar=document.createElement("span");avatar.className="user-avatar";avatar.textContent=initials(c.username);if(c.avatar)applyAvatar(avatar,c.avatar);const info=document.createElement("span");info.className="recent-dm-info";const name=document.createElement("b");name.textContent=c.username;const preview=document.createElement("small");preview.textContent=c.last_message||"Вложение";const time=document.createElement("time");time.textContent=new Date(c.last_message_at).toLocaleString("ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});info.append(name,preview);row.append(avatar,info,time);if(Number(c.unread_count)){const badge=document.createElement("span");badge.className="dm-unread-badge";badge.textContent=Number(c.unread_count)>99?"99+":String(c.unread_count);row.append(badge)}row.onclick=()=>openDm({id:c.id,username:c.username,avatar:c.avatar});$("#recentDmsList").append(row)});
     if(!d.friends.length)$("#friendsList").innerHTML='<p class="empty-friends">Пока здесь пусто. Добавь друга по никнейму.</p>';
     d.friends.forEach(f=>{
       const row=document.createElement("button");row.className="friend-row";
@@ -516,6 +519,7 @@ $("#settingsButtonSide").onclick=openSettings;
 $("#searchButton").onclick=openSearch;
 $("#mobileMenuButton").onclick=()=>{document.body.classList.add("mobile-sidebar-open");$("#mobileSidebarBackdrop").classList.remove("hidden")};
 $("#mobileSidebarBackdrop").onclick=closeMobileSidebar;
+$("#friendSearch").oninput=()=>{const q=$("#friendSearch").value.trim().toLocaleLowerCase();document.querySelectorAll("#friendsList .friend-row").forEach(row=>{row.classList.toggle("hidden",!row.textContent.toLocaleLowerCase().includes(q))});document.querySelectorAll("#recentDmsList .recent-dm-row").forEach(row=>{row.classList.toggle("hidden",!row.textContent.toLocaleLowerCase().includes(q))})};
 $("#sendFriendRequest").onclick=async()=>{
   const username=$("#friendUsername").value.trim();if(!username)return;
   try{const d=await api("/api/friends/request",{method:"POST",body:JSON.stringify({username})});$("#friendUsername").value="";$("#friendNotice").textContent=d.message||"Готово";await showFriends()}
