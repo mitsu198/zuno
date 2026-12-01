@@ -383,3 +383,7 @@ button:focus-visible,input:focus-visible{outline:2px solid #a69bff;outline-offse
 @keyframes zunoOverlayOut{to{opacity:0;transform:translateY(5px) scale(.985)}}
 @keyframes zunoTap{0%{transform:scale(1)}45%{transform:scale(.965)}100%{transform:scale(1)}}
 @media(prefers-reduced-motion:reduce){.zuno-exit,.zuno-tap{animation:none!important}}
+
+
+@media(min-width:1101px){.member-panel{display:block}}
+.toast{left:auto}
