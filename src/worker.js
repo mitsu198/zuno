@@ -320,7 +320,7 @@ export default {
       if (!friendship) return Response.json({ error: request.method === "GET" ? "Личные сообщения доступны только друзьям" : "Сначала добавь пользователя в друзья" }, { status: 403 });
       if (request.method === "GET") {
         await env.DB.prepare("UPDATE dm_messages SET read_at=COALESCE(read_at,CURRENT_TIMESTAMP) WHERE sender_id=? AND recipient_id=? AND read_at IS NULL").bind(otherId,user.id).run();
-        const result = await env.DB.prepare("SELECT m.id,m.content,m.created_at,m.sender_id,u.username,m.media_id,CASE WHEN mf.id IS NOT NULL THEN '/api/media/' || mf.id ELSE NULL END AS media_url FROM dm_messages m JOIN users u ON u.id=m.sender_id LEFT JOIN media_files mf ON mf.id=m.media_id WHERE (m.sender_id=? AND m.recipient_id=?) OR (m.sender_id=? AND m.recipient_id=?) ORDER BY m.created_at DESC LIMIT 100").bind(user.id,otherId,otherId,user.id).all();
+        const result = await env.DB.prepare("SELECT m.id,m.content,m.created_at,m.sender_id,u.username,m.media_id,m.read_at,CASE WHEN mf.id IS NOT NULL THEN '/api/media/' || mf.id ELSE NULL END AS media_url FROM dm_messages m JOIN users u ON u.id=m.sender_id LEFT JOIN media_files mf ON mf.id=m.media_id WHERE (m.sender_id=? AND m.recipient_id=?) OR (m.sender_id=? AND m.recipient_id=?) ORDER BY m.created_at DESC LIMIT 100").bind(user.id,otherId,otherId,user.id).all();
         return Response.json({ messages: result.results.reverse() });
       }
       const body = await request.json();
