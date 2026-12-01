@@ -146,7 +146,7 @@ async function bootChat(){
       if(state.dmUser&&String(m.sender_id)===String(state.dmUser.id)){appendMessage(m);api("/api/dms/"+m.sender_id+"/read",{method:"POST"}).catch(()=>{})}
       else{const id=String(m.sender_id);dmUnreadByUser[id]=Number(dmUnreadByUser[id]||0)+1;if(state.friendsMode)showFriends()}
     });
-    state.socket.on("dm:read",d=>{if(state.dmUser&&String(state.dmUser.id)===String(d.readerId)){const el=$("#messageList");el.querySelectorAll(".dm-read-status").forEach(n=>n.remove());}});
+    state.socket.on("dm:read",d=>{if(state.dmUser&&String(state.dmUser.id)===String(d.readerId)){$("#messageList").querySelectorAll(".dm-read-status").forEach(n=>{n.textContent="Прочитано";n.classList.add("is-read")})}});
     state.socket.on("friend:request",m=>{toast(m.username+" отправил заявку в друзья");if(state.friendsMode)showFriends()});
     state.socket.on("friend:accepted",m=>{toast(m.username+" теперь у тебя в друзьях");if(state.friendsMode)showFriends()});
     state.socket.on("notification:new",n=>{notificationItems.unshift(n);notificationItems=notificationItems.slice(0,40);renderNotifications();toast("Новое уведомление")});
@@ -182,6 +182,7 @@ async function selectCommunity(c){
   if(state.channels.length)await selectChannel(state.channels[0]);else showWelcome();
 }
 async function selectChannel(ch){
+  $("#dmBackButton").classList.add("hidden");
   $("#startAudioCall").classList.add("hidden");$("#startVideoCall").classList.add("hidden");
   if(state.typingActive){state.typingActive=false;clearTimeout(state.typingTimeout);state.socket?.emit(state.dmUser?"dm:typing:stop":"typing:stop",state.dmUser?{toUserId:state.dmUser.id}:{channelId:state.channel?.id})}closeMobileSidebar();state.dmUser=null;state.friendsMode=false;state.channel=ch;state.replyTo=null;$("#typingIndicator").textContent="";$("#typingIndicator").classList.remove("visible");$("#friendsView").classList.add("hidden");$("#welcome").classList.add("hidden");$("#messageList").classList.remove("hidden");$("#messageForm").classList.remove("hidden");
   $("#channelTitle").textContent=ch.name;$("#messageInput").placeholder="Написать в #"+ch.name+"...";
@@ -233,6 +234,7 @@ function appendMessage(m){
   if(m.media_url){const image=document.createElement("img");image.className="message-image";image.src=m.media_url;image.alt="Изображение";image.loading="lazy";image.onclick=()=>showImageLightbox(m.media_url);body.append(image)}
   el.append(avatar,body);
   const own=String(m.user_id??m.sender_id)===String(state.user?.id);
+  if(state.dmUser&&own){const receipt=document.createElement("small");receipt.className="dm-read-status";receipt.textContent=m.read_at?"Прочитано":"Отправлено";if(m.read_at)receipt.classList.add("is-read");body.append(receipt)}
   if(!state.dmUser){
     const actions=document.createElement("div");actions.className="message-actions";
     const reply=document.createElement("button");reply.type="button";reply.textContent="↩";reply.title="Ответить";reply.onclick=()=>{state.replyTo={id:m.id,username:m.user?.username||m.username||"Участник",content:m.content};$("#messageInput").placeholder="Ответ "+state.replyTo.username+"…";$("#messageInput").focus()};actions.append(reply);
@@ -461,6 +463,7 @@ function formatLastSeen(date){
   return "был(а) "+date.toLocaleDateString("ru-RU",{day:"numeric",month:"short"});
 }
 async function showFriends(){
+  $("#dmBackButton").classList.add("hidden");
   $("#startAudioCall").classList.add("hidden");$("#startVideoCall").classList.add("hidden");
   if(state.socket&&state.channel)state.socket.emit("channel:leave",state.channel.id);
   closeMobileSidebar();state.friendsMode=true;state.dmUser=null;state.channel=null;
@@ -494,6 +497,7 @@ async function showFriends(){
   }catch(e){toast(e.message)}
 }
 async function openDm(friend){
+  $("#dmBackButton").classList.remove("hidden");
   if(state.typingActive){state.typingActive=false;clearTimeout(state.typingTimeout);state.socket?.emit(state.dmUser?"dm:typing:stop":"typing:stop",state.dmUser?{toUserId:state.dmUser.id}:{channelId:state.channel?.id})}
   if(state.socket&&state.channel)state.socket.emit("channel:leave",state.channel.id);
   state.dmUser=friend;state.channel=null;state.friendsMode=false;$("#typingIndicator").textContent="";$("#typingIndicator").classList.remove("visible");
@@ -505,6 +509,7 @@ async function openDm(friend){
   try{const d=await api("/api/dms/"+friend.id);dmUnreadByUser[String(friend.id)]=0;d.messages.forEach(m=>appendMessage({...m,user:{username:m.username}}))}
   catch(e){toast(e.message)}
 }
+$("#dmBackButton").onclick=showFriends;
 $("#friendsButton").onclick=showFriends;
 $("#settingsButton").onclick=openSettings;
 $("#settingsButtonSide").onclick=openSettings;
