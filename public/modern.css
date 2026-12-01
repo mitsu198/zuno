@@ -331,3 +331,11 @@ button,.icon-btn,.community-icon,.channel-item,.voice-room-item{touch-action:man
 /* Call state and duration polish */
 .call-header{gap:12px;align-items:flex-start}.call-header>div{min-width:0}.call-header p{margin-top:5px}.call-duration{display:inline-flex;align-items:center;margin-top:8px;padding:4px 9px;border:1px solid #8e7aff38;border-radius:999px;background:#8e7aff14;color:#c9bdff;font-size:11px;font-variant-numeric:tabular-nums;letter-spacing:.08em}.call-duration.hidden{display:none}.call-live-dot{flex:0 0 11px;animation:callPulse 1.8s ease-in-out infinite}@keyframes callPulse{0%,100%{opacity:1;box-shadow:0 0 0 0 #23a55955}50%{opacity:.7;box-shadow:0 0 0 7px #23a55900}}
 .call-video-stage:not(.has-remote) #remoteVideo{display:none}.call-video-stage.has-remote #remoteVideo{display:block}.call-video-stage.audio-only .call-avatar{display:grid!important}
+
+
+/* Notification preferences and compact controls */
+.notification-head-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap}
+.notification-head-actions button{border:1px solid var(--zuno-border);border-radius:8px;background:#ffffff08;color:var(--text);padding:6px 9px;font-size:10px;cursor:pointer}
+.notification-head-actions button:hover:not(:disabled){background:#8d7cff22;border-color:#8d7cff66}
+.notification-head-actions button:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:520px){.notifications-head{align-items:flex-start;gap:9px;flex-direction:column}.notification-head-actions{justify-content:flex-start;width:100%}.notification-head-actions button{font-size:9px;padding:7px 8px}}
