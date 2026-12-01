@@ -428,3 +428,10 @@ button:focus-visible,input:focus-visible{outline:2px solid #a69bff;outline-offse
   .message-actions{position:relative}
   .message-emoji-picker{right:auto;left:0;bottom:34px;max-width:calc(100vw - 90px);flex-wrap:wrap}
 }
+
+.reaction-item{display:inline-flex;align-items:center;gap:2px}
+.reaction-people{
+  width:19px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;
+  color:#8992aa;font-size:10px;cursor:pointer;opacity:.72
+}
+.reaction-people:hover{opacity:1;color:#cfc7ff;background:#8877ff20}
