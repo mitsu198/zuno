@@ -142,7 +142,11 @@ async function bootChat(){
         const el=$('#messageList').querySelector('[data-id="'+m.id+'"]');if(el)renderMessageReactions(el,m.reactions||[]);
       }
     });
-    state.socket.on("dm:new",m=>{if(state.dmUser&&String(m.sender_id)===String(state.dmUser.id))appendMessage(m)});
+    state.socket.on("dm:new",m=>{
+      if(state.dmUser&&String(m.sender_id)===String(state.dmUser.id)){appendMessage(m);api("/api/dms/"+m.sender_id+"/read",{method:"POST"}).catch(()=>{})}
+      else{const id=String(m.sender_id);dmUnreadByUser[id]=Number(dmUnreadByUser[id]||0)+1;if(state.friendsMode)showFriends()}
+    });
+    state.socket.on("dm:read",d=>{if(state.dmUser&&String(state.dmUser.id)===String(d.readerId)){const el=$("#messageList");el.querySelectorAll(".dm-read-status").forEach(n=>n.remove());}});
     state.socket.on("friend:request",m=>{toast(m.username+" отправил заявку в друзья");if(state.friendsMode)showFriends()});
     state.socket.on("friend:accepted",m=>{toast(m.username+" теперь у тебя в друзьях");if(state.friendsMode)showFriends()});
     state.socket.on("notification:new",n=>{notificationItems.unshift(n);notificationItems=notificationItems.slice(0,40);renderNotifications();toast("Новое уведомление")});
@@ -407,6 +411,7 @@ $("#voiceMute").onclick=()=>{const t=state.voiceStream?.getAudioTracks()[0];if(!
 
 
 let notificationItems=[];
+let dmUnreadByUser={};
 function notificationLabel(n){
   const who=n.actor?.username||"Пользователь";
   if(n.kind==="friend_request")return {title:"Новая заявка в друзья",body:who+" хочет добавить тебя"};
@@ -463,7 +468,8 @@ async function showFriends(){
   $("#friendsView").classList.remove("hidden");$("#channelTitle").textContent="Друзья";
   $("#friendNotice").textContent="";
   try{
-    const d=await api("/api/friends");
+    const [d,unreadData]=await Promise.all([api("/api/friends"),api("/api/dms/unread")]);
+    dmUnreadByUser=unreadData.unread||{};
     $("#friendsList").innerHTML="";$("#incomingList").innerHTML="";
     if(!d.friends.length)$("#friendsList").innerHTML='<p class="empty-friends">Пока здесь пусто. Добавь друга по никнейму.</p>';
     d.friends.forEach(f=>{
@@ -474,7 +480,9 @@ async function showFriends(){
       status.textContent=presenceLabels[f.status]||"Не в сети";status.className="friend-presence friend-presence-"+(f.status||"offline");
       if((!f.status||f.status==="offline")&&f.last_seen_at){const seen=new Date(f.last_seen_at);if(!Number.isNaN(seen.getTime()))status.textContent+=" · "+formatLastSeen(seen)}
       info.append(name,status);
-      const dm=document.createElement("span");dm.className="friend-dm";dm.textContent="Написать ↗";row.append(av,info,dm);row.onclick=()=>openDm(f);$("#friendsList").append(row);
+      const dm=document.createElement("span");dm.className="friend-dm";dm.textContent="Написать ↗";row.append(av,info,dm);
+      const unread=Number(dmUnreadByUser[String(f.id)]||0);if(unread){const badge=document.createElement("span");badge.className="dm-unread-badge";badge.textContent=unread>99?"99+":String(unread);row.append(badge)}
+      row.onclick=()=>openDm(f);$("#friendsList").append(row);
     });
     if(!d.incoming.length)$("#incomingList").innerHTML='<p class="empty-friends">Нет новых заявок.</p>';
     d.incoming.forEach(f=>{
@@ -494,7 +502,7 @@ async function openDm(friend){
   $("#messageList").classList.remove("hidden");$("#messageForm").classList.remove("hidden");
   $("#channelTitle").textContent=friend.username;$("#messageInput").placeholder="Написать "+friend.username+"...";
   $("#messageList").innerHTML="";
-  try{const d=await api("/api/dms/"+friend.id);d.messages.forEach(m=>appendMessage({...m,user:{username:m.username}}))}
+  try{const d=await api("/api/dms/"+friend.id);dmUnreadByUser[String(friend.id)]=0;d.messages.forEach(m=>appendMessage({...m,user:{username:m.username}}))}
   catch(e){toast(e.message)}
 }
 $("#friendsButton").onclick=showFriends;
