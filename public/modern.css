@@ -339,3 +339,15 @@ button,.icon-btn,.community-icon,.channel-item,.voice-room-item{touch-action:man
 .notification-head-actions button:hover:not(:disabled){background:#8d7cff22;border-color:#8d7cff66}
 .notification-head-actions button:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:520px){.notifications-head{align-items:flex-start;gap:9px;flex-direction:column}.notification-head-actions{justify-content:flex-start;width:100%}.notification-head-actions button{font-size:9px;padding:7px 8px}}
+
+
+/* Notification center filters and entrance motion */
+.notification-filters{display:flex;gap:6px;padding:10px 14px 8px;border-bottom:1px solid var(--zuno-border);overflow-x:auto;scrollbar-width:none}
+.notification-filters::-webkit-scrollbar{display:none}
+.notification-filters button{flex:0 0 auto;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);padding:7px 10px;font-size:11px;white-space:nowrap;cursor:pointer}
+.notification-filters button:hover{background:#ffffff0a;color:var(--text)}
+.notification-filters button.active{background:#8d7cff22;border-color:#9c8cff55;color:#c8beff}
+.notification-item{animation:zunoRise .22s var(--zuno-ease) both}
+.notification-item.unread{position:relative}
+.notification-item.unread:after{content:"";position:absolute;right:12px;top:50%;width:6px;height:6px;border-radius:50%;background:#a99aff;box-shadow:0 0 10px #a99aff88;transform:translateY(-50%)}
+.notification-empty{padding:24px 16px;text-align:center;font-size:12px}
