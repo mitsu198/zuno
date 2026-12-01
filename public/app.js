@@ -133,6 +133,8 @@ function renderCommunities(){
   });
 }
 async function selectCommunity(c){
+  stopTyping();if(state.channel&&state.socket)state.socket.emit("channel:leave",state.channel.id);
+  state.typingPeers.forEach(x=>clearTimeout(x.timer));state.typingPeers.clear();renderTypingIndicator();
   closeMobileSidebar();state.community=c;state.channel=null;$("#communityName").textContent=c.name;renderCommunities();
   const d=await api("/api/communities/"+c.id+"/channels");state.channels=d.channels;await loadVoiceRooms();$("#channelList").innerHTML="";
   state.channels.forEach(ch=>{
