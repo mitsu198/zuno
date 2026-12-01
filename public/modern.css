@@ -206,3 +206,89 @@ button:focus-visible,input:focus-visible{outline:2px solid #a89cff;outline-offse
 .message-actions button[title="Ответить"]{color:#a99cff}
 :root[data-theme="light"] .message-reply-preview{background:#eeedfa;color:#667087}
 @media(max-width:680px){.message-reply-preview{max-width:100%;font-size:10px}}
+
+/* ZUNO MEGA UPDATE — interaction polish, accessibility and responsive finishing */
+:root{
+  --zuno-glow:rgba(137,119,255,.22);
+  --zuno-border:rgba(255,255,255,.085);
+  --zuno-ease:cubic-bezier(.2,.8,.2,1);
+}
+html{scroll-behavior:smooth;scrollbar-color:#45405f transparent;scrollbar-width:thin}
+body{min-height:100dvh;overscroll-behavior-y:none}
+::selection{background:#8877ff55;color:#fff}
+button,[role="button"],a,input,textarea,select{-webkit-tap-highlight-color:transparent}
+button:disabled{opacity:.48;cursor:not-allowed;transform:none!important;box-shadow:none!important}
+input,textarea,select{accent-color:#9585ff}
+:focus-visible{outline:2px solid #aa9cff!important;outline-offset:3px}
+.workspace,.rail,.sidebar,.main-panel,.member-panel{min-height:0}
+.workspace{min-height:100dvh}
+.rail,.sidebar,.member-panel,.main-panel{overscroll-behavior:contain}
+.rail,.sidebar,.member-panel,.message-list,.friends-view,.voice-participants{scrollbar-width:thin;scrollbar-color:#3a3e52 transparent}
+.rail-logo,.community-icon,.rail-add,.rail-join,.icon-btn,.primary,.secondary,.send-btn,.voice-control,.call-control,.profile-action,.profile-save{
+  will-change:transform;
+}
+.rail-logo,.community-icon,.rail-add,.rail-join{transition:transform .22s var(--zuno-ease),border-radius .22s var(--zuno-ease),box-shadow .22s var(--zuno-ease),background .22s var(--zuno-ease)}
+.community-icon:hover,.rail-add:hover,.rail-join:hover{transform:translateY(-2px)}
+.icon-btn:hover,.secondary:hover,.profile-action:hover{transform:translateY(-1px)}
+.primary:hover,.send-btn:hover{transform:translateY(-2px)}
+.primary:active,.send-btn:active,.icon-btn:active{transform:scale(.97)}
+.field input:hover,.modal input:hover,.friend-add input:hover,.composer:hover{border-color:#ffffff25}
+.composer{transition:border-color .2s var(--zuno-ease),box-shadow .2s var(--zuno-ease),background .2s var(--zuno-ease)}
+.composer input{min-width:0}
+.message-list{overflow-x:hidden;overflow-y:auto;scroll-behavior:smooth}
+.message{animation:zunoRise .22s var(--zuno-ease) both}
+.message .user-avatar,.friend-row,.voice-participant{transition:transform .2s var(--zuno-ease),border-color .2s var(--zuno-ease),background .2s var(--zuno-ease),box-shadow .2s var(--zuno-ease)}
+.message .user-avatar:hover,.friend-row:hover{transform:translateY(-1px)}
+.message-actions{z-index:2}
+.message-actions button{transition:transform .16s var(--zuno-ease),background .16s,border-color .16s}
+.message-actions button:hover{transform:translateY(-2px)}
+.notification-badge{box-shadow:0 0 0 3px #151927,0 0 16px #ff6688aa}
+.notifications-panel,.modal,.profile-card,.voice-panel,.call-panel{backdrop-filter:blur(22px) saturate(1.12)}
+.notifications-panel{border:1px solid var(--zuno-border);box-shadow:0 22px 70px #0008}
+.profile-overlay,.voice-overlay,.call-overlay,.modal-backdrop{overscroll-behavior:contain}
+.profile-card,.modal,.voice-panel,.call-panel{max-height:min(92dvh,900px);overflow:auto}
+.profile-close,.modal-close{transition:transform .18s var(--zuno-ease),background .18s}
+.profile-close:hover,.modal-close:hover{transform:rotate(90deg);background:#ffffff18}
+.toast{max-width:min(92vw,460px);padding:12px 16px;line-height:1.45}
+.welcome,.friends-view{animation:zunoRise .28s var(--zuno-ease) both}
+.empty-state,.notification-empty{color:var(--muted)}
+.user-avatar.has-image{background-size:cover;background-position:center;background-repeat:no-repeat}
+img,video{max-width:100%}
+button,.icon-btn,.community-icon,.channel-item,.voice-room-item{touch-action:manipulation}
+@media(min-width:1500px){
+  .workspace{grid-template-columns:78px 280px minmax(420px,1fr) 270px}
+  .message-list{padding-left:clamp(34px,4vw,70px);padding-right:clamp(34px,4vw,70px)}
+}
+@media(max-width:1100px){
+  .member-panel{display:none}
+  .workspace{grid-template-columns:72px 250px minmax(0,1fr)}
+}
+@media(max-width:680px){
+  html,body{width:100%;overflow-x:hidden}
+  .workspace{width:100%;grid-template-columns:52px minmax(0,1fr);overflow:hidden}
+  .main-panel{width:100%;min-width:0}
+  .topbar{padding-left:8px;padding-right:8px;gap:6px}
+  .crumb{min-width:0;overflow:hidden}
+  .crumb b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .top-desc{display:none}
+  .top-actions{margin-left:auto;flex-shrink:0}
+  .top-actions .icon-btn{width:33px;height:33px}
+  .message-list{min-width:0;padding-bottom:18px}
+  .composer{width:auto;max-width:none}
+  .profile-overlay{padding:8px}
+  .profile-card{width:100%;max-height:calc(100dvh - 16px);overflow:auto}
+  .voice-overlay,.call-overlay{padding:8px;align-items:flex-end}
+  .voice-panel,.call-panel{width:100%;max-height:calc(100dvh - 16px);overflow:auto}
+  .voice-controls,.call-controls{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;padding-bottom:max(12px,env(safe-area-inset-bottom))}
+  .voice-control,.call-control{min-height:44px}
+  .toast{bottom:calc(14px + env(safe-area-inset-bottom))}
+}
+@media(hover:none){
+  .message-actions{opacity:1;transform:none}
+  .community-icon:hover,.rail-add:hover,.rail-join:hover,.primary:hover,.send-btn:hover{transform:none}
+}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
+
