@@ -766,6 +766,10 @@ async function openProfile(userId=null){
     $("#profileFriendCount").textContent=String(p.stats?.friends??0);
     $("#profileCommunityCount").textContent=String(p.stats?.communities??0);
     $("#profileMessageCount").textContent=String(p.stats?.messages??0);
+    $("#profileLevel").textContent=String(p.progress?.level??1);
+    $("#profileXp").textContent=String(p.progress?.xp??0)+" XP";
+    $("#profileXpNext").textContent=String(p.progress?.current??0)+" / "+String(p.progress?.required??100)+" XP до уровня "+String((p.progress?.level??1)+1);
+    $("#profileXpBar").style.width=String(p.progress?.percent??0)+"%";
     $("#profileCardSince").textContent=p.created_at?new Date(p.created_at).toLocaleDateString("ru-RU",{day:"numeric",month:"long",year:"numeric"}):"Недавно";
     $("#profileCardBanner").style.backgroundImage=p.banner?"linear-gradient(180deg,#14141a22,#14141a88),url('"+p.banner+"')":"";
     paintProfileAvatar($("#profileCardAvatar"),p.avatar,p.username);
