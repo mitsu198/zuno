@@ -37,8 +37,7 @@
     const finish = () => {
       if (finished) return;
       finished = true;
-      el.classList.add("hidden");
-      el.classList.remove("zuno-exit");
+      el.className = [...el.classList].filter(name => name !== "zuno-exit").concat("hidden").join(" ");
       el.dataset.zunoClosed = "1";
       delete el.dataset.zunoExiting;
     };
