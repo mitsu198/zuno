@@ -347,6 +347,9 @@ async function openDm(friend){
 }
 $("#friendsButton").onclick=showFriends;
 $("#settingsButton").onclick=openSettings;
+$("#profileAvatar").onclick=openOwnProfile;$("#profileName").onclick=openOwnProfile;$("#miniAvatar").onclick=openOwnProfile;
+$("#profileClose").onclick=closeOwnProfile;$("#profileBackdrop").onclick=e=>{if(e.target.id==="profileBackdrop")closeOwnProfile()};
+$("#profileEdit").onclick=()=>{closeOwnProfile();openSettings()};
 $("#settingsButtonSide").onclick=openSettings;
 $("#searchButton").onclick=openSearch;
 $("#mobileMenuButton").onclick=()=>{document.body.classList.add("mobile-sidebar-open");$("#mobileSidebarBackdrop").classList.remove("hidden")};
@@ -481,7 +484,21 @@ async function openSettings(){
     toast("Профиль и настройки сохранены");
   }catch(e){toast(e.message)}
 }
-function openSearch(){
+
+function closeOwnProfile(){$("#profileBackdrop").classList.add("hidden")}
+async function openOwnProfile(){
+  try{
+    const d=await api("/api/me");state.user={...state.user,...d.user};
+    const p=d.user;$("#profileCardName").textContent=p.username||"Пользователь";
+    $("#profileCardAvatar").textContent=initials(p.username||"Z");
+    $("#profileCardStatus").textContent=({online:"В сети",idle:"Не активен",dnd:"Не беспокоить",invisible:"Невидимый"})[p.status]||"В сети";
+    $("#profileCardBio").textContent=p.bio||"Пока ничего не рассказал о себе.";
+    $("#profileCardCustom").textContent=p.custom_status||"Статус не установлен";
+    $("#profileCardSince").textContent=p.created_at?"В ZUNO с "+new Date(p.created_at).toLocaleDateString("ru-RU"):"";
+    $("#profileBackdrop").classList.remove("hidden");
+  }catch(e){toast(e.message)}
+}
+\nfunction openSearch(){
   $("#modal").classList.remove("hidden");
   $("#modalEyebrow").textContent="ПОИСК ZUNO";
   $("#modalTitle").textContent="Найти сообщения и людей";
