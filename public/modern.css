@@ -375,3 +375,11 @@ button:focus-visible,input:focus-visible{outline:2px solid #a69bff;outline-offse
   .member i{animation:none}
   .zuno-skeleton{animation:none}
 }
+
+
+/* Overlay exit + tactile press feedback */
+.zuno-exit{animation:zunoOverlayOut .2s cubic-bezier(.4,0,.7,1) both!important;pointer-events:none}
+.zuno-tap{animation:zunoTap .18s ease-out both}
+@keyframes zunoOverlayOut{to{opacity:0;transform:translateY(5px) scale(.985)}}
+@keyframes zunoTap{0%{transform:scale(1)}45%{transform:scale(.965)}100%{transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){.zuno-exit,.zuno-tap{animation:none!important}}
