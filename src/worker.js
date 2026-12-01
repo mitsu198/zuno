@@ -538,6 +538,13 @@ class ZunoRealtimeRoom {
       return;
     }
 
+    if (event === "typing:start" || event === "typing:stop") {
+      const channelId=String(Number(data.channelId));
+      if (!channelId || !(own.channels || []).includes(channelId)) return;
+      this.broadcast("typing:update",{channel_id:channelId,user_id:own.userId,username:own.username,active:event==="typing:start"},a=>(a.channels||[]).includes(channelId),socket);
+      return;
+    }
+
     if (event === "channel:leave") {
       const channelId = String(data.channelId ?? data);
       own.channels = (own.channels || []).filter(id => id !== channelId);
