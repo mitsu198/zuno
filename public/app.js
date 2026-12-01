@@ -752,6 +752,8 @@ async function openProfile(userId=null){
     $("#profileStatusDot").dataset.status=p.status||"offline";
     $("#profileStatusDot").className="profile-status-dot status-"+(p.status||"offline");
     $("#profileAvatarEdit").classList.toggle("hidden",!own);
+    $("#profileVisitorActions").classList.toggle("hidden",own);
+    $("#profilePresenceLabel").textContent=({online:"● В сети",idle:"◷ Не активен",dnd:"⊘ Не беспокоить",invisible:"Не в сети",offline:"Не в сети"})[p.status||"offline"]||"Не в сети";
     $("#profileBannerEdit").classList.toggle("hidden",!own);
     $("#profileEditToggle").classList.toggle("hidden",!own);
     $("#profileReadView").classList.remove("hidden");$("#profileEditPanel").classList.add("hidden");
@@ -760,7 +762,16 @@ async function openProfile(userId=null){
       $("#profileEditStatus").value=p.custom_status||"";
       $("#profileEditBio").value=p.bio||"";
       $("#profileEditPresence").value=p.status||"online";
-    }else $("#profileFriendCount").textContent="—";
+    }else{
+      $("#profileFriendCount").textContent="—";
+      let isFriend=false;
+      try{const friends=await api("/api/friends");isFriend=(friends.friends||[]).some(friend=>String(friend.id)===String(p.id));}catch{}
+      const messageButton=$("#profileMessageButton"),friendButton=$("#profileFriendButton");
+      messageButton.disabled=!isFriend;messageButton.textContent=isFriend?"✉ Написать сообщение":"✉ Сначала добавь в друзья";
+      friendButton.classList.toggle("hidden",isFriend);
+      messageButton.onclick=()=>{if(isFriend){closeProfile();openDm({id:p.id,username:p.username,avatar:p.avatar})}};
+      friendButton.onclick=async()=>{friendButton.disabled=true;try{await api("/api/friends/request",{method:"POST",body:JSON.stringify({username:p.username})});friendButton.textContent="✓ Заявка отправлена";toast("Заявка отправлена")}catch(error){toast(error.message);friendButton.disabled=false}};
+    }
     $("#profileCardAvatar").onclick=()=>{if(own)pickImage("avatar")};
     $("#profileBannerEdit").onclick=()=>pickImage("banner");
     $("#profileAvatarEdit").onclick=()=>pickImage("avatar");
