@@ -767,6 +767,8 @@ async function openProfile(userId=null){
     $("#profileCommunityCount").textContent=String(p.stats?.communities??0);
     $("#profileMessageCount").textContent=String(p.stats?.messages??0);
     $("#profileLevel").textContent=String(p.progress?.level??1);
+    const userLevel=p.progress?.level??1;
+    $("#profileRankTitle").textContent=userLevel>=50?"Легенда":userLevel>=35?"Мастер":userLevel>=20?"Эксперт":userLevel>=10?"Активист":userLevel>=5?"Участник":"Новичок";
     $("#profileXp").textContent=String(p.progress?.xp??0)+" XP";
     $("#profileXpNext").textContent=String(p.progress?.current??0)+" / "+String(p.progress?.required??100)+" XP до уровня "+String((p.progress?.level??1)+1);
     $("#profileXpBar").style.width=String(p.progress?.percent??0)+"%";
