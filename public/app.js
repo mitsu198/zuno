@@ -441,6 +441,13 @@ $("#markAllNotifications").onclick=async()=>{
 };
 document.addEventListener("click",e=>{if(!e.target.closest("#notificationsPanel")&&!e.target.closest("#notificationsButton"))$("#notificationsPanel")?.classList.add("hidden")});
 
+function formatLastSeen(date){
+  const seconds=Math.max(0,Math.floor((Date.now()-date.getTime())/1000));
+  if(seconds<60)return "только что";
+  if(seconds<3600)return Math.floor(seconds/60)+" мин. назад";
+  if(seconds<86400)return Math.floor(seconds/3600)+" ч. назад";
+  return "был(а) "+date.toLocaleDateString("ru-RU",{day:"numeric",month:"short"});
+}
 async function showFriends(){
   $("#startAudioCall").classList.add("hidden");$("#startVideoCall").classList.add("hidden");
   if(state.socket&&state.channel)state.socket.emit("channel:leave",state.channel.id);
@@ -455,7 +462,11 @@ async function showFriends(){
     d.friends.forEach(f=>{
       const row=document.createElement("button");row.className="friend-row";
       const av=document.createElement("span");av.className="user-avatar";av.textContent=initials(f.username);
-      const info=document.createElement("span");info.className="friend-info";const name=document.createElement("b");name.textContent=f.username;const status=document.createElement("small");status.textContent=f.status==="online"?"В сети":"Не в сети";info.append(name,status);
+      const info=document.createElement("span");info.className="friend-info";const name=document.createElement("b");name.textContent=f.username;const status=document.createElement("small");
+      const presenceLabels={online:"В сети",idle:"Не активен",dnd:"Не беспокоить",offline:"Не в сети"};
+      status.textContent=presenceLabels[f.status]||"Не в сети";status.className="friend-presence friend-presence-"+(f.status||"offline");
+      if((!f.status||f.status==="offline")&&f.last_seen_at){const seen=new Date(f.last_seen_at);if(!Number.isNaN(seen.getTime()))status.textContent+=" · "+formatLastSeen(seen)}
+      info.append(name,status);
       const dm=document.createElement("span");dm.className="friend-dm";dm.textContent="Написать ↗";row.append(av,info,dm);row.onclick=()=>openDm(f);$("#friendsList").append(row);
     });
     if(!d.incoming.length)$("#incomingList").innerHTML='<p class="empty-friends">Нет новых заявок.</p>';
