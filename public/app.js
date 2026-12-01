@@ -94,14 +94,31 @@ async function selectCommunity(c){
   });
   if(state.channels.length)await selectChannel(state.channels[0]);else showWelcome();
 }
+function showMessageLoading(){
+  const list=$("#messageList");
+  list.innerHTML="";
+  for(let i=0;i<5;i++){
+    const row=document.createElement("div");row.className="message message-loading";
+    row.innerHTML='<span class="zuno-skeleton" style="width:42px;height:42px;border-radius:50%;flex:0 0 42px"></span><span style="display:flex;flex:1;flex-direction:column;gap:9px;padding-top:5px"><span class="zuno-skeleton" style="width:132px;height:11px"></span><span class="zuno-skeleton" style="width:'+[62,84,48,72,56][i]+'%;height:10px"></span><span class="zuno-skeleton" style="width:'+[78,54,68,43,82][i]+'%;height:10px"></span></span>';
+    list.append(row);
+  }
+}
 async function selectChannel(ch){
   $("#startAudioCall").classList.add("hidden");$("#startVideoCall").classList.add("hidden");
   closeMobileSidebar();state.dmUser=null;state.friendsMode=false;state.channel=ch;state.replyTo=null;$("#friendsView").classList.add("hidden");$("#welcome").classList.add("hidden");$("#messageList").classList.remove("hidden");$("#messageForm").classList.remove("hidden");
   $("#channelTitle").textContent=ch.name;$("#messageInput").placeholder="Написать в #"+ch.name+"...";
   [...$("#channelList").children].forEach((el,i)=>el.classList.toggle("active",state.channels[i]?.id===ch.id));
   if(state.socket)state.socket.emit("channel:join",ch.id);
-  const d=await api("/api/channels/"+ch.id+"/messages");$("#messageList").innerHTML="";d.messages.forEach(appendMessage);
-  $("#messageList").scrollTop=$("#messageList").scrollHeight;
+  const selectedChannelId=String(ch.id);
+  showMessageLoading();
+  try{
+    const d=await api("/api/channels/"+ch.id+"/messages");
+    if(!state.channel||String(state.channel.id)!==selectedChannelId)return;
+    $("#messageList").innerHTML="";d.messages.forEach(appendMessage);
+    $("#messageList").scrollTop=$("#messageList").scrollHeight;
+  }catch(e){
+    if(state.channel&&String(state.channel.id)===selectedChannelId){$("#messageList").innerHTML="";toast(e.message)}
+  }
 }
 function renderMessageReactions(el,reactions=[]){
   let row=el.querySelector(".message-reactions");
