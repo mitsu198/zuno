@@ -174,7 +174,7 @@ async function selectCommunity(c){
 }
 async function selectChannel(ch){
   $("#startAudioCall").classList.add("hidden");$("#startVideoCall").classList.add("hidden");
-  closeMobileSidebar();state.dmUser=null;state.friendsMode=false;state.channel=ch;state.replyTo=null;$("#typingIndicator").textContent="";$("#typingIndicator").classList.remove("visible");$("#friendsView").classList.add("hidden");$("#welcome").classList.add("hidden");$("#messageList").classList.remove("hidden");$("#messageForm").classList.remove("hidden");
+  if(state.typingActive){state.typingActive=false;clearTimeout(state.typingTimeout);state.socket?.emit("typing:stop",{channelId:state.channel?.id})}closeMobileSidebar();state.dmUser=null;state.friendsMode=false;state.channel=ch;state.replyTo=null;$("#typingIndicator").textContent="";$("#typingIndicator").classList.remove("visible");$("#friendsView").classList.add("hidden");$("#welcome").classList.add("hidden");$("#messageList").classList.remove("hidden");$("#messageForm").classList.remove("hidden");
   $("#channelTitle").textContent=ch.name;$("#messageInput").placeholder="Написать в #"+ch.name+"...";
   [...$("#channelList").children].forEach((el,i)=>el.classList.toggle("active",state.channels[i]?.id===ch.id));
   if(state.socket)state.socket.emit("channel:join",ch.id);
