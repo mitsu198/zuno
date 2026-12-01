@@ -732,6 +732,22 @@ function paintProfileAvatar(el,url,username){
   el.textContent=url?"":initials(username||"Z");
   el.style.backgroundImage=url?"url('"+url+"')":"";
 }
+function renderProfileAchievements(items){
+  const root=$("#profileAchievements");
+  root.replaceChildren();
+  (items||[]).forEach(item=>{
+    const card=document.createElement("div");
+    card.className="profile-achievement"+(item.unlocked?" is-unlocked":" is-locked");
+    const icon=document.createElement("span");icon.className="achievement-icon";icon.textContent=item.icon||"✦";
+    const body=document.createElement("div");body.className="achievement-copy";
+    const title=document.createElement("b");title.textContent=item.title||"Достижение";
+    const description=document.createElement("small");description.textContent=item.description||"";
+    body.append(title,description);
+    const stateMark=document.createElement("span");stateMark.className="achievement-state";stateMark.textContent=item.unlocked?"✓":"🔒";
+    card.append(icon,body,stateMark);root.append(card);
+  });
+  if(!items||!items.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="Пока нет достижений";root.append(empty)}
+}
 async function openProfile(userId=null){
   const own=!userId||String(userId)===String(state.user.id);
   try{
@@ -746,6 +762,7 @@ async function openProfile(userId=null){
     $("#profileCardHandle").textContent="@"+(p.username||"user");
     $("#profileCardStatus").textContent=p.custom_status||"";
     $("#profileCardBio").textContent=p.bio||"Пользователь пока ничего не рассказал о себе.";
+    renderProfileAchievements(p.achievements);
     $("#profileFriendCount").textContent=String(p.stats?.friends??0);
     $("#profileCommunityCount").textContent=String(p.stats?.communities??0);
     $("#profileMessageCount").textContent=String(p.stats?.messages??0);
