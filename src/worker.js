@@ -346,6 +346,13 @@ export default {
     if (profileMatch && request.method === "GET") {
       const profile = await env.DB.prepare("SELECT id,username,avatar,banner,bio,custom_status,status,created_at FROM users WHERE id=?").bind(Number(profileMatch[1])).first();
       if (!profile) return Response.json({ error: "Пользователь не найден" }, { status: 404 });
+      const profileId = Number(profileMatch[1]);
+      const [friends, communities, messages] = await Promise.all([
+        env.DB.prepare("SELECT COUNT(*) AS total FROM friend_requests WHERE status='accepted' AND (requester_id=? OR recipient_id=?)").bind(profileId, profileId).first(),
+        env.DB.prepare("SELECT COUNT(*) AS total FROM memberships WHERE user_id=?").bind(profileId).first(),
+        env.DB.prepare("SELECT COUNT(*) AS total FROM messages WHERE user_id=?").bind(profileId).first()
+      ]);
+      profile.stats = { friends: friends?.total || 0, communities: communities?.total || 0, messages: messages?.total || 0 };
       return Response.json({ profile });
     }
 
