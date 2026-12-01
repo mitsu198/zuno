@@ -302,3 +302,11 @@ button,.icon-btn,.community-icon,.channel-item,.voice-room-item{touch-action:man
 .typing-indicator.visible::after{content:"";display:inline-block;width:4px;height:4px;margin-left:5px;border-radius:50%;background:#a99aff;box-shadow:7px 0 #a99aff,14px 0 #a99aff;animation:zunoTyping .9s infinite ease-in-out alternate}
 @keyframes zunoTyping{from{opacity:.35;transform:translateY(0)}to{opacity:1;transform:translateY(-2px)}}
 @media(max-width:680px){.typing-indicator{padding-left:14px;padding-right:14px}}
+
+/* Friend presence states */
+.friend-info small.friend-presence{display:flex;align-items:center;gap:6px}
+.friend-presence::before{content:"";width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:#7c8496}
+.friend-presence-online::before{background:#45d483;box-shadow:0 0 9px #45d48366}
+.friend-presence-idle::before{background:#e8b65b}
+.friend-presence-dnd::before{background:#f06b75}
+.friend-presence-offline::before{background:#747b8c}
