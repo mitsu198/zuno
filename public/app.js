@@ -528,11 +528,24 @@ $("#sendFriendRequest").onclick=async()=>{
 
 
 function showCallOverlay(){ $("#callOverlay").classList.remove("hidden"); }
+function setCallStatus(value){const el=$("#callStatus");if(el)el.textContent=value}
+function startCallClock(c){
+  if(!c||c.clockStarted)return;c.clockStarted=true;c.startedAt=Date.now();
+  const el=$("#callDuration");el.classList.remove("hidden");
+  const tick=()=>{if(state.call!==c)return;const sec=Math.floor((Date.now()-c.startedAt)/1000);el.textContent=String(Math.floor(sec/60)).padStart(2,"0")+":"+String(sec%60).padStart(2,"0")};
+  tick();c.clockTimer=setInterval(tick,1000);
+}
+function callMediaError(error){
+  if(error?.name==="NotAllowedError"||error?.name==="PermissionDeniedError")return "Разреши доступ к микрофону и камере в настройках браузера";
+  if(error?.name==="NotFoundError"||error?.name==="DevicesNotFoundError")return "Не найдены микрофон или камера";
+  if(error?.name==="NotReadableError"||error?.name==="TrackStartError")return "Устройство уже используется другим приложением";
+  return "Не удалось включить устройства: "+(error?.message||"неизвестная ошибка");
+}
 function hideCallOverlay(){ $("#callOverlay").classList.add("hidden"); }
 function onIncomingCall(data){
   if(state.call){state.socket.emit("call:reject",{callId:data.callId});return;}
   state.call={...data,incoming:true,accepted:false,pc:null,localStream:null,remoteStream:null,pendingIce:[]};
-  $("#callTitle").textContent=data.from.username;
+  $("#callTitle").textContent=data.from.username;$("#callAvatar").textContent=initials(data.from.username);$("#callDuration").classList.add("hidden");$("#callDuration").textContent="00:00";
   $("#callStatus").textContent=data.mode==="video"?"Входящий видеозвонок":"Входящий аудиозвонок";
   $("#callAccept").classList.remove("hidden");$("#callReject").classList.remove("hidden");
   $("#callMute").classList.add("hidden");$("#callCamera").classList.add("hidden");$("#callHangup").classList.add("hidden");
@@ -560,10 +573,15 @@ function makePeerConnection(){
   c.pc.onicecandidate=e=>{if(e.candidate)state.socket.emit("call:signal",{callId:c.callId,payload:{candidate:e.candidate}})};
   c.pc.ontrack=e=>{
     c.remoteStream=e.streams[0];$("#remoteVideo").srcObject=c.remoteStream;$("#remoteAudio").srcObject=c.remoteStream;$("#callVideoStage").classList.add("has-remote");
-    $("#callStatus").textContent="На связи";
+    if(c.mode==="video"&&e.track.kind==="video")$("#callVideoStage").classList.add("has-remote");else if(c.mode==="audio")$("#callVideoStage").classList.remove("has-remote");
+    if(c.pc.connectionState==="connected"){setCallStatus("На связи");startCallClock(c)}
   };
   c.pc.onconnectionstatechange=()=>{
-    if(c.pc&&["failed","disconnected","closed"].includes(c.pc.connectionState)&&state.call)$("#callStatus").textContent="Соединение прервано";
+    if(!c.pc||state.call!==c)return;
+    if(c.pc.connectionState==="connected"){setCallStatus("На связи");startCallClock(c)}
+    else if(c.pc.connectionState==="connecting")setCallStatus("Соединяемся…");
+    else if(c.pc.connectionState==="disconnected")setCallStatus("Восстанавливаем соединение…");
+    else if(c.pc.connectionState==="failed")setCallStatus("Не удалось установить соединение");
   };
 }
 async function startCall(mode){
@@ -573,26 +591,26 @@ async function startCall(mode){
   state.call={peer:state.dmUser,mode,incoming:false,accepted:false,pc:null,localStream:null,remoteStream:null,pendingIce:[]};
   try{
     await prepareCallMedia();
-    $("#callTitle").textContent=state.dmUser.username;$("#callStatus").textContent="Вызов...";
+    $("#callTitle").textContent=state.dmUser.username;$("#callAvatar").textContent=initials(state.dmUser.username);$("#callDuration").classList.add("hidden");$("#callDuration").textContent="00:00";setCallStatus("Вызов...");
     $("#callAccept").classList.add("hidden");$("#callReject").classList.add("hidden");$("#callCamera").classList.toggle("hidden",mode!=="video");
     $("#callVideoStage").classList.toggle("audio-only",mode==="audio");showCallOverlay();
     state.socket.emit("call:invite",{toUserId:state.dmUser.id,mode});
-  }catch(e){finishCall("",false);toast(e.message==="Permission denied"?"Разреши доступ к микрофону и камере":("Не удалось включить устройства: "+e.message))}
+  }catch(e){finishCall("",false);toast(callMediaError(e))}
 }
 async function acceptCall(){
   const c=state.call;if(!c)return;
   try{
     await prepareCallMedia();makePeerConnection();c.accepted=true;
-    $("#callAccept").classList.add("hidden");$("#callReject").classList.add("hidden");$("#callStatus").textContent="Подключаемся...";
+    $("#callAccept").classList.add("hidden");$("#callReject").classList.add("hidden");setCallStatus("Подключаемся…");
     state.socket.emit("call:accept",{callId:c.callId});
-  }catch(e){toast("Не удалось получить доступ к микрофону/камере");state.socket.emit("call:reject",{callId:c.callId});finishCall("",false)}
+  }catch(e){toast(callMediaError(e));state.socket.emit("call:reject",{callId:c.callId});finishCall("",false)}
 }
 async function onCallAccepted(data){
   const c=state.call;if(!c||c.callId!==data.callId)return;
   c.accepted=true;
   if(!c.pc)makePeerConnection();
   if(data.role==="caller"){
-    try{const offer=await c.pc.createOffer();await c.pc.setLocalDescription(offer);state.socket.emit("call:signal",{callId:c.callId,payload:{description:c.pc.localDescription}});$("#callStatus").textContent="Соединяем...";
+    try{const offer=await c.pc.createOffer();await c.pc.setLocalDescription(offer);state.socket.emit("call:signal",{callId:c.callId,payload:{description:c.pc.localDescription}});setCallStatus("Соединяемся…");
     }catch{toast("Не удалось создать соединение");finishCall("",true)}
   }
 }
@@ -613,13 +631,14 @@ async function onCallSignal({callId,payload}){
 }
 function finishCall(message="",notify=true){
   const c=state.call;if(!c)return;
+  if(c.clockTimer)clearInterval(c.clockTimer);
   if(notify&&c.callId)state.socket?.emit("call:end",{callId:c.callId});
   if(c.screenStream)c.screenStream.getTracks().forEach(t=>t.stop());
   if(c.localStream)c.localStream.getTracks().forEach(t=>t.stop());
   if(c.pc)c.pc.close();
   $("#callScreenShare").classList.remove("active");
   $("#callScreenShare").textContent="Показать экран";
-  $("#localVideo").srcObject=null;$("#remoteVideo").srcObject=null;$("#remoteAudio").srcObject=null;$("#callVideoStage").classList.remove("has-remote");
+  $("#localVideo").srcObject=null;$("#remoteVideo").srcObject=null;$("#remoteAudio").srcObject=null;$("#callVideoStage").classList.remove("has-remote");$("#callDuration").classList.add("hidden");$("#callDuration").textContent="00:00";
   $("#callMute").classList.remove("muted");$("#callCamera").classList.remove("muted");
   state.call=null;hideCallOverlay();if(message)toast(message);
 }
