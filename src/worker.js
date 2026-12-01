@@ -256,7 +256,7 @@ export default {
 
     if (url.pathname === "/api/friends" && request.method === "GET") {
       const [friends,incoming,outgoing] = await Promise.all([
-        env.DB.prepare("SELECT u.id,u.username,u.avatar,u.status FROM friend_requests f JOIN users u ON u.id=CASE WHEN f.requester_id=? THEN f.recipient_id ELSE f.requester_id END WHERE (f.requester_id=? OR f.recipient_id=?) AND f.status='accepted' ORDER BY lower(u.username)").bind(user.id,user.id,user.id).all(),
+        env.DB.prepare("SELECT u.id,u.username,u.avatar,CASE WHEN u.status='invisible' THEN 'offline' ELSE u.status END AS status,u.last_seen_at FROM friend_requests f JOIN users u ON u.id=CASE WHEN f.requester_id=? THEN f.recipient_id ELSE f.requester_id END WHERE (f.requester_id=? OR f.recipient_id=?) AND f.status='accepted' ORDER BY lower(u.username)").bind(user.id,user.id,user.id).all(),
         env.DB.prepare("SELECT f.id,u.id AS user_id,u.username,u.avatar FROM friend_requests f JOIN users u ON u.id=f.requester_id WHERE f.recipient_id=? AND f.status='pending' ORDER BY f.created_at DESC").bind(user.id).all(),
         env.DB.prepare("SELECT f.id,u.id AS user_id,u.username,u.avatar FROM friend_requests f JOIN users u ON u.id=f.recipient_id WHERE f.requester_id=? AND f.status='pending' ORDER BY f.created_at DESC").bind(user.id).all()
       ]);
@@ -630,6 +630,10 @@ class ZunoRealtimeRoom {
     await this.ready;
     const own=this.attachment(socket);
     this.leaveVoice(socket,own);
+    const anotherSession=this.peers().some(p=>p!==socket&&this.attachment(p).userId===own.userId);
+    if(!anotherSession&&own.userId){
+      await this.env.DB.prepare("UPDATE users SET last_seen_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(own.userId).run();
+    }
     for(const [id,call] of this.calls) {
       if(call.callerSocketId===own.id||call.calleeSocketId===own.id) {
         const peerId=call.callerSocketId===own.id?call.calleeSocketId:call.callerSocketId;
