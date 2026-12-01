@@ -299,6 +299,10 @@ export default {
       return Response.json({ ok: true });
     }
 
+    if (url.pathname === "/api/dms/recent" && request.method === "GET") {
+      const result = await env.DB.prepare("SELECT u.id,u.username,u.avatar,m.content AS last_message,m.created_at AS last_message_at,(SELECT COUNT(*) FROM dm_messages unread WHERE unread.sender_id=u.id AND unread.recipient_id=? AND unread.read_at IS NULL) AS unread_count FROM users u JOIN friend_requests fr ON fr.status='accepted' AND ((fr.requester_id=? AND fr.recipient_id=u.id) OR (fr.requester_id=u.id AND fr.recipient_id=?)) JOIN dm_messages m ON m.id=(SELECT latest.id FROM dm_messages latest WHERE (latest.sender_id=? AND latest.recipient_id=u.id) OR (latest.sender_id=u.id AND latest.recipient_id=?) ORDER BY latest.created_at DESC,latest.id DESC LIMIT 1) ORDER BY m.created_at DESC LIMIT 30").bind(user.id,user.id,user.id,user.id,user.id).all();
+      return Response.json({ conversations: result.results });
+    }
     if (url.pathname === "/api/dms/unread" && request.method === "GET") {
       const result=await env.DB.prepare("SELECT sender_id,COUNT(*) AS count FROM dm_messages WHERE recipient_id=? AND read_at IS NULL GROUP BY sender_id").bind(user.id).all();
       return Response.json({unread:Object.fromEntries(result.results.map(row=>[String(row.sender_id),row.count]))});
