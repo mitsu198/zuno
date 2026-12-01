@@ -291,4 +291,8 @@ button,.icon-btn,.community-icon,.channel-item,.voice-room-item{touch-action:man
   html{scroll-behavior:auto}
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
 }
-
+/* Direct-call screen sharing state */
+.call-control.active{background:linear-gradient(135deg,#3b9b77,#24785b);border-color:#65e5b3;color:#fff;box-shadow:0 0 0 3px #43d69b22,0 8px 24px #43d69b24}
+.call-control.active:hover{background:linear-gradient(135deg,#45ad87,#2d8967)}
+.call-video-stage video{object-fit:contain}
+@media(max-width:680px){.call-control{flex:1 1 42%;min-width:120px}}
