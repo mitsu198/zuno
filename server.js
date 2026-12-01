@@ -10,6 +10,7 @@ const { Server } = require("socket.io");
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
+const activeUserSockets = new Map();
 const PORT = process.env.PORT || 3000;
 if (process.env.NODE_ENV === "production" && (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32 || process.env.JWT_SECRET === "dev-only-change-this-secret")) {
   throw new Error("JWT_SECRET must be a unique secret of at least 32 characters in production");
@@ -132,6 +133,26 @@ function auth(req, res, next) {
   catch { res.status(401).json({ error: "Нужно войти в аккаунт" }); }
 }
 const safeUser = u => ({ id: u.id, username: u.username, avatar: u.avatar || null, status: u.status || "online" });
+async function publishPresence(userId) {
+  const id = String(userId);
+  let manualStatus = "online";
+  try {
+    const current = await query("SELECT status FROM users WHERE id=$1", [id]);
+    manualStatus = current.rows[0]?.status || "online";
+  } catch { return; }
+  const connected = Boolean(activeUserSockets.get(id)?.size);
+  const visibleStatus = !connected || manualStatus === "invisible" ? "offline" : manualStatus;
+  try {
+    const friends = await query(
+      "SELECT CASE WHEN requester_id=$1 THEN recipient_id ELSE requester_id END AS id FROM friend_requests WHERE status='accepted' AND (requester_id=$1 OR recipient_id=$1)",
+      [id]
+    );
+    for (const friend of friends.rows) {
+      io.to("user:" + friend.id).emit("presence:update", { userId: id, status: visibleStatus });
+    }
+  } catch {}
+  return { userId: id, status: manualStatus, visibleStatus };
+}
 
 app.get("/api/health", async (_req, res) => {
   let database = "not-configured";
@@ -209,7 +230,10 @@ app.get("/api/users/:id", auth, async (req,res) => {
   try {
     const r=await query("SELECT id,username,avatar,banner,bio,custom_status,status,created_at FROM users WHERE id=$1",[req.params.id]);
     if(!r.rowCount)return res.status(404).json({error:"Пользователь не найден"});
-    res.json({profile:r.rows[0]});
+    const profile=r.rows[0];
+    const online=Boolean(activeUserSockets.get(String(profile.id))?.size);
+    if(!online||profile.status==="invisible")profile.status="offline";
+    res.json({profile});
   }catch{res.status(503).json({error:"Не удалось загрузить профиль"});}
 });
 app.patch("/api/me/profile", auth, async (req,res) => {
@@ -221,6 +245,7 @@ app.patch("/api/me/profile", auth, async (req,res) => {
   try{
     const r=await query("UPDATE users SET bio=$1,custom_status=$2,status=$3 WHERE id=$4 RETURNING id,username,avatar,bio,custom_status,status,banner",[bio,customStatus,status,req.user.id]);
     if(!r.rowCount)return res.status(404).json({error:"Аккаунт не найден"});
+    await publishPresence(req.user.id);
     res.json({user:r.rows[0]});
   }catch{res.status(503).json({error:"Не удалось сохранить профиль"});}
 });
@@ -305,7 +330,7 @@ app.get("/api/channels/:id/messages", auth, async (req,res) => {
     const messages=r.rows.reverse();
     const ids=messages.map(m=>m.id);
     if(ids.length){
-      const reactions=await query("SELECT message_id,emoji,COUNT(*)::int AS count,BOOL_OR(user_id=$2) AS reacted FROM message_reactions WHERE message_id=ANY($1::bigint[]) GROUP BY message_id,emoji ORDER BY emoji",[ids,req.user.id]);
+      const reactions=await query("SELECT mr.message_id,mr.emoji,COUNT(*)::int AS count,BOOL_OR(mr.user_id=$2) AS reacted,COALESCE(json_agg(json_build_object('id',u.id,'username',u.username) ORDER BY u.username),'[]'::json) AS users FROM message_reactions mr JOIN users u ON u.id=mr.user_id WHERE mr.message_id=ANY($1::bigint[]) GROUP BY mr.message_id,mr.emoji ORDER BY mr.emoji",[ids,req.user.id]);
       for(const m of messages)m.reactions=reactions.rows.filter(x=>String(x.message_id)===String(m.id));
     }
     res.json({messages});
@@ -361,7 +386,7 @@ app.post("/api/channels/:channelId/messages/:messageId/reactions", auth, async (
     if(!access.rowCount)return res.status(404).json({error:"Сообщение не найдено"});
     const existing=await query("DELETE FROM message_reactions WHERE message_id=$1 AND user_id=$2 AND emoji=$3 RETURNING id",[req.params.messageId,req.user.id,emoji]);
     if(!existing.rowCount)await query("INSERT INTO message_reactions(message_id,user_id,emoji) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",[req.params.messageId,req.user.id,emoji]);
-    const reactions=await query("SELECT emoji,COUNT(*)::int AS count,BOOL_OR(user_id=$2) AS reacted FROM message_reactions WHERE message_id=$1 GROUP BY emoji ORDER BY emoji",[req.params.messageId,req.user.id]);
+    const reactions=await query("SELECT mr.emoji,COUNT(*)::int AS count,BOOL_OR(mr.user_id=$2) AS reacted,COALESCE(json_agg(json_build_object('id',u.id,'username',u.username) ORDER BY u.username),'[]'::json) AS users FROM message_reactions mr JOIN users u ON u.id=mr.user_id WHERE mr.message_id=$1 GROUP BY mr.emoji ORDER BY mr.emoji",[req.params.messageId,req.user.id]);
     const payload={id:String(req.params.messageId),channel_id:String(req.params.channelId),reactions:reactions.rows};
     io.to("channel:"+req.params.channelId).emit("message:reactions",payload);
     res.json({reactions:reactions.rows});
@@ -375,7 +400,8 @@ app.get("/api/friends", auth, async (req,res) => {
       query(`SELECT f.id,u.id AS user_id,u.username,u.avatar FROM friend_requests f JOIN users u ON u.id=f.requester_id WHERE f.recipient_id=$1 AND f.status='pending' ORDER BY f.created_at DESC`,[req.user.id]),
       query(`SELECT f.id,u.id AS user_id,u.username,u.avatar FROM friend_requests f JOIN users u ON u.id=f.recipient_id WHERE f.requester_id=$1 AND f.status='pending' ORDER BY f.created_at DESC`,[req.user.id])
     ]);
-    res.json({friends:friends.rows,incoming:incoming.rows,outgoing:outgoing.rows});
+    const visibleFriends=friends.rows.map(f=>({ ...f, status: activeUserSockets.get(String(f.id))?.size && f.status!=="invisible" ? f.status : "offline" }));
+    res.json({friends:visibleFriends,incoming:incoming.rows,outgoing:outgoing.rows});
   } catch { res.status(503).json({error:"Не удалось загрузить друзей"}); }
 });
 app.post("/api/friends/request", auth, async (req,res) => {
@@ -481,13 +507,50 @@ function callForSocket(socketId) {
   return null;
 }
 io.on("connection", socket => {
+  const connectedUserId = String(socket.user.id);
+  if (!activeUserSockets.has(connectedUserId)) activeUserSockets.set(connectedUserId, new Set());
+  activeUserSockets.get(connectedUserId).add(socket.id);
   socket.join("user:"+socket.user.id);
+  (async () => {
+    const friends = await query("SELECT u.id,u.status FROM friend_requests f JOIN users u ON u.id=CASE WHEN f.requester_id=$1 THEN f.recipient_id ELSE f.requester_id END WHERE f.status='accepted' AND (f.requester_id=$1 OR f.recipient_id=$1)", [connectedUserId]);
+    socket.emit("presence:list", { users: friends.rows.map(f => ({ userId: String(f.id), status: activeUserSockets.get(String(f.id))?.size && f.status !== "invisible" ? f.status : "offline" })) });
+    await publishPresence(connectedUserId);
+  })().catch(() => {});
   socket.on("dm:send",()=>{});
   socket.on("channel:join", async channelId => {
     try {
       const r = await query("SELECT 1 FROM channels c JOIN memberships m ON m.community_id=c.community_id WHERE c.id=$1 AND m.user_id=$2",[channelId,socket.user.id]);
       if (r.rowCount) socket.join("channel:"+channelId);
     } catch {}
+  });
+  socket.on("channel:leave", channelId => { if(channelId) socket.leave("channel:"+String(channelId)); });
+  socket.on("typing:start", async ({channelId,toUserId}={}) => {
+    if (channelId) {
+      const room = "channel:"+String(channelId);
+      if (!socket.rooms.has(room)) return;
+      socket.to(room).emit("typing:update", { channelId:String(channelId), userId:connectedUserId, username:socket.user.username, typing:true });
+      return;
+    }
+    if (toUserId) {
+      try {
+        const f=await query("SELECT 1 FROM friend_requests WHERE status='accepted' AND ((requester_id=$1 AND recipient_id=$2) OR (requester_id=$2 AND recipient_id=$1))",[connectedUserId,toUserId]);
+        if(f.rowCount)io.to("user:"+toUserId).emit("typing:update",{fromUserId:connectedUserId,username:socket.user.username,typing:true});
+      } catch {}
+    }
+  });
+  socket.on("typing:stop", async ({channelId,toUserId}={}) => {
+    if (channelId) {
+      const room = "channel:"+String(channelId);
+      if (!socket.rooms.has(room)) return;
+      socket.to(room).emit("typing:update", { channelId:String(channelId), userId:connectedUserId, username:socket.user.username, typing:false });
+      return;
+    }
+    if (toUserId) {
+      try {
+        const f=await query("SELECT 1 FROM friend_requests WHERE status='accepted' AND ((requester_id=$1 AND recipient_id=$2) OR (requester_id=$2 AND recipient_id=$1))",[connectedUserId,toUserId]);
+        if(f.rowCount)io.to("user:"+toUserId).emit("typing:update",{fromUserId:connectedUserId,username:socket.user.username,typing:false});
+      } catch {}
+    }
   });
 
   socket.on("voice:join", async ({roomId}={}) => {
@@ -559,6 +622,8 @@ io.on("connection", socket => {
     activeCalls.delete(callId);
   });
   socket.on("disconnect", () => {
+    const sockets=activeUserSockets.get(connectedUserId);
+    if(sockets){sockets.delete(socket.id);if(!sockets.size){activeUserSockets.delete(connectedUserId);publishPresence(connectedUserId);}}
     if(socket.data.voiceRoom) io.to("voice:"+socket.data.voiceRoom).emit("voice:user-left",{socketId:socket.id});
     const active=callForSocket(socket.id);
     if(active){const [id,call]=active;const peer=call.callerSocketId===socket.id?call.calleeSocketId:call.callerSocketId;io.to(peer).emit("call:ended",{callId:id});activeCalls.delete(id);}
