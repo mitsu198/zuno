@@ -269,3 +269,19 @@ button:active,.friend-row:active,.search-result:active{transform:scale(.97)}
   *,*::before,*::after{animation-duration:.01ms!important;animation-delay:0ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
   .zuno-enter,.zuno-item-enter{will-change:auto}
 }
+
+/* Own profile */
+.profile-bar .user-avatar,.profile-info b,#miniAvatar{cursor:pointer}
+.profile-backdrop{position:fixed;inset:0;z-index:120;background:#05060bbd;backdrop-filter:blur(12px);display:grid;place-items:center;padding:18px;animation:zunoFade .18s ease both}
+.profile-card{position:relative;width:min(440px,100%);overflow:hidden;border:1px solid #ffffff20;border-radius:22px;background:linear-gradient(155deg,#202538,#111520);box-shadow:0 28px 100px #000b;animation:zunoRise .24s var(--motion-ease,ease) both}
+.profile-card-cover{height:112px;background:radial-gradient(ellipse at 75% 20%,#a18cff88,transparent 45%),linear-gradient(120deg,#29234f,#3e3677 55%,#191d30)}
+.profile-card-avatar{width:82px;height:82px;margin:-42px 24px 0;position:relative;display:grid;place-items:center;border:5px solid #171b28;border-radius:24px;background:linear-gradient(145deg,#a18cff,#5545b5);font-size:30px;font-weight:800;color:white}
+.profile-card-content{padding:12px 24px 24px}
+.profile-card-content h2{margin:5px 0;font-size:25px;letter-spacing:-.04em}
+.profile-card-content>p{margin:0;color:#b9b4d6}
+.profile-card-status{font-size:11px;color:#70dfae}
+.profile-card-section{margin:22px 0 14px;padding:15px;border:1px solid #ffffff12;border-radius:13px;background:#ffffff06}
+.profile-card-section b{font-size:12px}.profile-card-section p{margin:7px 0 0;color:#c3c6d5;font-size:13px;line-height:1.55}
+.profile-card-content>small{display:block;color:#888fa4;margin:0 0 18px}
+.profile-close{position:absolute;z-index:2;right:13px;top:13px;width:34px;height:34px;border:1px solid #ffffff30;border-radius:10px;background:#111827aa;color:white;font-size:23px;cursor:pointer}
+@media(prefers-reduced-motion:reduce){.profile-backdrop,.profile-card{animation:none}}
