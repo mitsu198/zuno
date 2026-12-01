@@ -181,10 +181,15 @@ function renderMessageReactions(el,reactions=[]){
   if(!row){row=document.createElement("div");row.className="message-reactions";el.querySelector(".message-body").append(row)}
   row.innerHTML="";
   reactions.forEach(r=>{
+    const item=document.createElement("span");item.className="reaction-item";
     const b=document.createElement("button");b.type="button";b.className="reaction-chip"+(r.reacted?" reacted":"");
     b.textContent=r.emoji+" "+r.count;
     const names=(r.users||[]).map(u=>"@"+u.username);b.title=names.length?names.join(", "):"Поставить или убрать реакцию";
-    b.onclick=()=>toggleReaction(el.dataset.id,r.emoji);row.append(b);
+    b.setAttribute("aria-label",r.emoji+", "+r.count+" реакций"+(names.length?". Участники: "+names.join(", "):""));
+    b.onclick=()=>toggleReaction(el.dataset.id,r.emoji);
+    const people=document.createElement("button");people.type="button";people.className="reaction-people";people.textContent="👥";people.title="Кто поставил реакцию";
+    people.onclick=()=>toast(names.length?names.join(", "):"Пока никто не отреагировал");
+    item.append(b,people);row.append(item);
   });
 }
 async function toggleReaction(messageId,emoji){
