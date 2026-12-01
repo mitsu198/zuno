@@ -155,7 +155,7 @@ function renderCommunities(){
   $("#communityRail").innerHTML="";
   state.communities.forEach(c=>{
     const b=document.createElement("button");b.className="community-icon"+(state.community?.id===c.id?" active":"");
-    b.textContent=initials(c.name);b.title=c.name;b.onclick=()=>selectCommunity(c);$("#communityRail").append(b);
+    b.textContent=initials(c.name);b.title=c.name;b.setAttribute("aria-label","Открыть сообщество: "+c.name);b.setAttribute("data-tooltip",c.name);b.onclick=()=>selectCommunity(c);$("#communityRail").append(b);
   });
 }
 async function selectCommunity(c){
