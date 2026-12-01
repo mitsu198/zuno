@@ -116,6 +116,11 @@ async function bootChat(){
     if(state.socket)state.socket.disconnect();
     state.socket=new ZunoSocket(state.token);
     state.socket.on("message:new",m=>{if(!state.dmUser&&state.channel&&String(m.channel_id)===String(state.channel.id))appendMessage(m)});
+    state.socket.on("dm:typing",d=>{
+      if(state.dmUser&&String(d.user_id)===String(state.dmUser.id)){
+        const el=$("#typingIndicator");el.textContent=d.active?(d.username+" печатает…"):"";el.classList.toggle("visible",!!d.active);
+      }
+    });
     state.socket.on("typing:update",d=>{
       if(!state.dmUser&&state.channel&&String(d.channel_id)===String(state.channel.id)&&String(d.user_id)!==String(state.user.id)){
         const el=$("#typingIndicator");el.textContent=d.active?(d.username+" печатает…"):"";el.classList.toggle("visible",!!d.active);
@@ -174,7 +179,7 @@ async function selectCommunity(c){
 }
 async function selectChannel(ch){
   $("#startAudioCall").classList.add("hidden");$("#startVideoCall").classList.add("hidden");
-  if(state.typingActive){state.typingActive=false;clearTimeout(state.typingTimeout);state.socket?.emit("typing:stop",{channelId:state.channel?.id})}closeMobileSidebar();state.dmUser=null;state.friendsMode=false;state.channel=ch;state.replyTo=null;$("#typingIndicator").textContent="";$("#typingIndicator").classList.remove("visible");$("#friendsView").classList.add("hidden");$("#welcome").classList.add("hidden");$("#messageList").classList.remove("hidden");$("#messageForm").classList.remove("hidden");
+  if(state.typingActive){state.typingActive=false;clearTimeout(state.typingTimeout);state.socket?.emit(state.dmUser?"dm:typing:stop":"typing:stop",state.dmUser?{toUserId:state.dmUser.id}:{channelId:state.channel?.id})}closeMobileSidebar();state.dmUser=null;state.friendsMode=false;state.channel=ch;state.replyTo=null;$("#typingIndicator").textContent="";$("#typingIndicator").classList.remove("visible");$("#friendsView").classList.add("hidden");$("#welcome").classList.add("hidden");$("#messageList").classList.remove("hidden");$("#messageForm").classList.remove("hidden");
   $("#channelTitle").textContent=ch.name;$("#messageInput").placeholder="Написать в #"+ch.name+"...";
   [...$("#channelList").children].forEach((el,i)=>el.classList.toggle("active",state.channels[i]?.id===ch.id));
   if(state.socket)state.socket.emit("channel:join",ch.id);
@@ -248,11 +253,13 @@ function appendMessage(m){
 $("#composerPlus").onclick=()=>pickImage("message");
 $("#miniAvatar").onclick=()=>openProfile();$("#profileAvatar").onclick=()=>openProfile();
 $("#messageInput").addEventListener("input",()=>{
-  if(!state.channel||state.dmUser||!state.socket)return;
-  if(!state.typingActive){state.typingActive=true;state.socket.emit("typing:start",{channelId:state.channel.id})}
+  if((!state.channel&&!state.dmUser)||!state.socket)return;
+  const event=state.dmUser?"dm:typing":"typing";
+  const payload=state.dmUser?{toUserId:state.dmUser.id}:{channelId:state.channel.id};
+  if(!state.typingActive){state.typingActive=true;state.socket.emit(event+":start",payload)}
   clearTimeout(state.typingTimeout);
   state.typingTimeout=setTimeout(()=>{
-    state.typingActive=false;state.socket?.emit("typing:stop",{channelId:state.channel?.id});
+    state.typingActive=false;state.socket?.emit(event+":stop",payload);
   },1100);
 });
 $("#messageForm").onsubmit=async e=>{
@@ -479,6 +486,7 @@ async function showFriends(){
   }catch(e){toast(e.message)}
 }
 async function openDm(friend){
+  if(state.typingActive){state.typingActive=false;clearTimeout(state.typingTimeout);state.socket?.emit(state.dmUser?"dm:typing:stop":"typing:stop",state.dmUser?{toUserId:state.dmUser.id}:{channelId:state.channel?.id})}
   if(state.socket&&state.channel)state.socket.emit("channel:leave",state.channel.id);
   state.dmUser=friend;state.channel=null;state.friendsMode=false;$("#typingIndicator").textContent="";$("#typingIndicator").classList.remove("visible");
   $("#startAudioCall").classList.remove("hidden");$("#startVideoCall").classList.remove("hidden");
