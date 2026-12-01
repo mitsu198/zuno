@@ -498,7 +498,7 @@ async function openOwnProfile(){
     $("#profileBackdrop").classList.remove("hidden");
   }catch(e){toast(e.message)}
 }
-\nfunction openSearch(){
+function openSearch(){
   $("#modal").classList.remove("hidden");
   $("#modalEyebrow").textContent="ПОИСК ZUNO";
   $("#modalTitle").textContent="Найти сообщения и людей";
