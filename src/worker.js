@@ -299,12 +299,27 @@ export default {
       return Response.json({ ok: true });
     }
 
+    if (url.pathname === "/api/dms/unread" && request.method === "GET") {
+      const result=await env.DB.prepare("SELECT sender_id,COUNT(*) AS count FROM dm_messages WHERE recipient_id=? AND read_at IS NULL GROUP BY sender_id").bind(user.id).all();
+      return Response.json({unread:Object.fromEntries(result.results.map(row=>[String(row.sender_id),row.count]))});
+    }
+
+    const dmReadMatch=url.pathname.match(/^\/api\/dms\/(\d+)\/read$/);
+    if(dmReadMatch&&request.method==="POST"){
+      const otherId=Number(dmReadMatch[1]);
+      const friendship=await env.DB.prepare("SELECT 1 AS ok FROM friend_requests WHERE status='accepted' AND ((requester_id=? AND recipient_id=?) OR (requester_id=? AND recipient_id=?))").bind(user.id,otherId,otherId,user.id).first();
+      if(!friendship)return Response.json({error:"Личные сообщения доступны только друзьям"},{status:403});
+      await env.DB.prepare("UPDATE dm_messages SET read_at=COALESCE(read_at,CURRENT_TIMESTAMP) WHERE sender_id=? AND recipient_id=? AND read_at IS NULL").bind(otherId,user.id).run();
+      await publishRealtime(env,"dm:read",{readerId:String(user.id)},{userId:String(otherId)});
+      return Response.json({ok:true});
+    }
     const dmMatch = url.pathname.match(/^\/api\/dms\/(\d+)$/);
     if (dmMatch && (request.method === "GET" || request.method === "POST")) {
       const otherId = Number(dmMatch[1]);
       const friendship = await env.DB.prepare("SELECT 1 AS ok FROM friend_requests WHERE status='accepted' AND ((requester_id=? AND recipient_id=?) OR (requester_id=? AND recipient_id=?))").bind(user.id,otherId,otherId,user.id).first();
       if (!friendship) return Response.json({ error: request.method === "GET" ? "Личные сообщения доступны только друзьям" : "Сначала добавь пользователя в друзья" }, { status: 403 });
       if (request.method === "GET") {
+        await env.DB.prepare("UPDATE dm_messages SET read_at=COALESCE(read_at,CURRENT_TIMESTAMP) WHERE sender_id=? AND recipient_id=? AND read_at IS NULL").bind(otherId,user.id).run();
         const result = await env.DB.prepare("SELECT m.id,m.content,m.created_at,m.sender_id,u.username,m.media_id,CASE WHEN mf.id IS NOT NULL THEN '/api/media/' || mf.id ELSE NULL END AS media_url FROM dm_messages m JOIN users u ON u.id=m.sender_id LEFT JOIN media_files mf ON mf.id=m.media_id WHERE (m.sender_id=? AND m.recipient_id=?) OR (m.sender_id=? AND m.recipient_id=?) ORDER BY m.created_at DESC LIMIT 100").bind(user.id,otherId,otherId,user.id).all();
         return Response.json({ messages: result.results.reverse() });
       }
