@@ -206,3 +206,66 @@ button:focus-visible,input:focus-visible{outline:2px solid #a89cff;outline-offse
 .message-actions button[title="Ответить"]{color:#a99cff}
 :root[data-theme="light"] .message-reply-preview{background:#eeedfa;color:#667087}
 @media(max-width:680px){.message-reply-preview{max-width:100%;font-size:10px}}
+
+
+/* ── ZUNO motion system: global, restrained and GPU-friendly ── */
+:root{
+  --motion-fast:140ms;
+  --motion-base:220ms;
+  --motion-slow:320ms;
+  --motion-ease:cubic-bezier(.2,.75,.25,1);
+}
+html{scroll-behavior:smooth}
+button,.icon-btn,.community-icon,.channel-item,.voice-room-item,.friend-row,.member,.search-result,.reaction-chip,.call-control,.voice-control{
+  transition:background-color var(--motion-base) var(--motion-ease),
+    color var(--motion-base) var(--motion-ease),
+    border-color var(--motion-base) var(--motion-ease),
+    box-shadow var(--motion-base) var(--motion-ease),
+    transform var(--motion-base) var(--motion-ease),
+    opacity var(--motion-base) var(--motion-ease);
+  -webkit-tap-highlight-color:transparent;
+}
+button:active,.friend-row:active,.search-result:active{transform:scale(.97)}
+@media(hover:hover) and (pointer:fine){
+  .primary:hover,.secondary:hover,.icon-btn:hover,.rail-add:hover,.rail-join:hover{transform:translateY(-1px)}
+  .friend-row:hover,.member:hover,.search-result:hover{transform:translateY(-2px)}
+  .user-avatar{transition:transform var(--motion-base) var(--motion-ease),box-shadow var(--motion-base) var(--motion-ease)}
+  .message:hover .user-avatar{transform:scale(1.045);box-shadow:0 5px 18px #0005,0 0 0 2px #9b8cff30}
+}
+.channel-item,.community-icon{position:relative;overflow:visible}
+.channel-item.active{transition:background var(--motion-base) var(--motion-ease),box-shadow var(--motion-base) var(--motion-ease),color var(--motion-base) var(--motion-ease)}
+.community-icon:before{transition:height var(--motion-base) var(--motion-ease),top var(--motion-base) var(--motion-ease),opacity var(--motion-base) var(--motion-ease)}
+.sidebar{transition:transform 300ms var(--motion-ease),box-shadow 300ms var(--motion-ease)}
+.mobile-sidebar-backdrop{transition:opacity 260ms var(--motion-ease),backdrop-filter 260ms var(--motion-ease)}
+.modal-backdrop{transition:opacity 180ms var(--motion-ease)}
+.modal{transform-origin:50% 56%;will-change:transform,opacity}
+.modal-close:hover{transform:rotate(90deg)}
+.auth-card,.welcome,.friends-view{will-change:opacity,transform}
+.friends-title{animation:zunoSoftIn .32s var(--motion-ease) both}
+.friend-columns>div:nth-child(2){animation-delay:55ms}
+.topbar{transition:background-color var(--motion-slow) var(--motion-ease),border-color var(--motion-slow) var(--motion-ease)}
+.field input,.modal input,.friend-add input,.composer{transition:border-color var(--motion-base) var(--motion-ease),box-shadow var(--motion-base) var(--motion-ease),background-color var(--motion-slow) var(--motion-ease)}
+.toast{will-change:opacity,transform}
+.toast.show{animation:zunoToastIn .24s var(--motion-ease) both}
+.message{animation:zunoItemIn .26s var(--motion-ease) both}
+.message:nth-child(2){animation-delay:18ms}.message:nth-child(3){animation-delay:36ms}.message:nth-child(4){animation-delay:54ms}
+.message:nth-child(5){animation-delay:72ms}.message:nth-child(6){animation-delay:90ms}
+.zuno-enter{animation:zunoPageIn .28s var(--motion-ease) both;will-change:opacity,transform,filter}
+.zuno-item-enter{animation:zunoItemIn .24s var(--motion-ease) both}
+.channel-item.zuno-item-enter:nth-child(2),.friend-row.zuno-item-enter:nth-child(2),.search-result.zuno-item-enter:nth-child(2){animation-delay:25ms}
+.channel-item.zuno-item-enter:nth-child(3),.friend-row.zuno-item-enter:nth-child(3),.search-result.zuno-item-enter:nth-child(3){animation-delay:50ms}
+.channel-item.zuno-item-enter:nth-child(4),.friend-row.zuno-item-enter:nth-child(4),.search-result.zuno-item-enter:nth-child(4){animation-delay:75ms}
+.zuno-skeleton{position:relative;overflow:hidden;background:#ffffff0b;border-radius:9px}
+.zuno-skeleton:after{content:"";position:absolute;inset:0;transform:translateX(-100%);background:linear-gradient(90deg,transparent,#ffffff0c,transparent);animation:zunoShimmer 1.35s ease-in-out infinite}
+@keyframes zunoPageIn{from{opacity:0;transform:translateY(9px) scale(.992);filter:blur(4px)}to{opacity:1;transform:translateY(0) scale(1);filter:blur(0)}}
+@keyframes zunoItemIn{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+@keyframes zunoSoftIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+@keyframes zunoToastIn{from{opacity:0;transform:translate(-50%,9px) scale(.97)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
+@keyframes zunoShimmer{to{transform:translateX(100%)}}
+:root[data-theme="light"] .zuno-skeleton{background:#2024370b}
+:root[data-theme="light"] .zuno-skeleton:after{background:linear-gradient(90deg,transparent,#2024370b,transparent)}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation-duration:.01ms!important;animation-delay:0ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+  .zuno-enter,.zuno-item-enter{will-change:auto}
+}
