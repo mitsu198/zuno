@@ -256,7 +256,7 @@ export default {
 
     if (url.pathname === "/api/friends" && request.method === "GET") {
       const [friends,incoming,outgoing] = await Promise.all([
-        env.DB.prepare("SELECT u.id,u.username,u.avatar,u.status FROM friend_requests f JOIN users u ON u.id=CASE WHEN f.requester_id=? THEN f.recipient_id ELSE f.requester_id END WHERE (f.requester_id=? OR f.recipient_id=?) AND f.status='accepted' ORDER BY lower(u.username)").bind(user.id,user.id,user.id).all(),
+        env.DB.prepare("SELECT u.id,u.username,u.avatar,CASE WHEN u.status='invisible' THEN 'offline' ELSE u.status END AS status,u.last_seen_at FROM friend_requests f JOIN users u ON u.id=CASE WHEN f.requester_id=? THEN f.recipient_id ELSE f.requester_id END WHERE (f.requester_id=? OR f.recipient_id=?) AND f.status='accepted' ORDER BY lower(u.username)").bind(user.id,user.id,user.id).all(),
         env.DB.prepare("SELECT f.id,u.id AS user_id,u.username,u.avatar FROM friend_requests f JOIN users u ON u.id=f.requester_id WHERE f.recipient_id=? AND f.status='pending' ORDER BY f.created_at DESC").bind(user.id).all(),
         env.DB.prepare("SELECT f.id,u.id AS user_id,u.username,u.avatar FROM friend_requests f JOIN users u ON u.id=f.recipient_id WHERE f.requester_id=? AND f.status='pending' ORDER BY f.created_at DESC").bind(user.id).all()
       ]);
@@ -299,13 +299,33 @@ export default {
       return Response.json({ ok: true });
     }
 
+    if (url.pathname === "/api/dms/recent" && request.method === "GET") {
+      const result = await env.DB.prepare("SELECT u.id,u.username,u.avatar,m.content AS last_message,m.created_at AS last_message_at,(SELECT COUNT(*) FROM dm_messages unread WHERE unread.sender_id=u.id AND unread.recipient_id=? AND unread.read_at IS NULL) AS unread_count FROM users u JOIN friend_requests fr ON fr.status='accepted' AND ((fr.requester_id=? AND fr.recipient_id=u.id) OR (fr.requester_id=u.id AND fr.recipient_id=?)) JOIN dm_messages m ON m.id=(SELECT latest.id FROM dm_messages latest WHERE (latest.sender_id=? AND latest.recipient_id=u.id) OR (latest.sender_id=u.id AND latest.recipient_id=?) ORDER BY latest.created_at DESC,latest.id DESC LIMIT 1) ORDER BY m.created_at DESC LIMIT 30").bind(user.id,user.id,user.id,user.id,user.id).all();
+      return Response.json({ conversations: result.results });
+    }
+    if (url.pathname === "/api/dms/unread" && request.method === "GET") {
+      const result=await env.DB.prepare("SELECT sender_id,COUNT(*) AS count FROM dm_messages WHERE recipient_id=? AND read_at IS NULL GROUP BY sender_id").bind(user.id).all();
+      return Response.json({unread:Object.fromEntries(result.results.map(row=>[String(row.sender_id),row.count]))});
+    }
+
+    const dmReadMatch=url.pathname.match(/^\/api\/dms\/(\d+)\/read$/);
+    if(dmReadMatch&&request.method==="POST"){
+      const otherId=Number(dmReadMatch[1]);
+      const friendship=await env.DB.prepare("SELECT 1 AS ok FROM friend_requests WHERE status='accepted' AND ((requester_id=? AND recipient_id=?) OR (requester_id=? AND recipient_id=?))").bind(user.id,otherId,otherId,user.id).first();
+      if(!friendship)return Response.json({error:"Личные сообщения доступны только друзьям"},{status:403});
+      await env.DB.prepare("UPDATE dm_messages SET read_at=COALESCE(read_at,CURRENT_TIMESTAMP) WHERE sender_id=? AND recipient_id=? AND read_at IS NULL").bind(otherId,user.id).run();
+      await publishRealtime(env,"dm:read",{readerId:String(user.id)},{userId:String(otherId)});
+      return Response.json({ok:true});
+    }
     const dmMatch = url.pathname.match(/^\/api\/dms\/(\d+)$/);
     if (dmMatch && (request.method === "GET" || request.method === "POST")) {
       const otherId = Number(dmMatch[1]);
       const friendship = await env.DB.prepare("SELECT 1 AS ok FROM friend_requests WHERE status='accepted' AND ((requester_id=? AND recipient_id=?) OR (requester_id=? AND recipient_id=?))").bind(user.id,otherId,otherId,user.id).first();
       if (!friendship) return Response.json({ error: request.method === "GET" ? "Личные сообщения доступны только друзьям" : "Сначала добавь пользователя в друзья" }, { status: 403 });
       if (request.method === "GET") {
-        const result = await env.DB.prepare("SELECT m.id,m.content,m.created_at,m.sender_id,u.username,m.media_id,CASE WHEN mf.id IS NOT NULL THEN '/api/media/' || mf.id ELSE NULL END AS media_url FROM dm_messages m JOIN users u ON u.id=m.sender_id LEFT JOIN media_files mf ON mf.id=m.media_id WHERE (m.sender_id=? AND m.recipient_id=?) OR (m.sender_id=? AND m.recipient_id=?) ORDER BY m.created_at DESC LIMIT 100").bind(user.id,otherId,otherId,user.id).all();
+        await env.DB.prepare("UPDATE dm_messages SET read_at=COALESCE(read_at,CURRENT_TIMESTAMP) WHERE sender_id=? AND recipient_id=? AND read_at IS NULL").bind(otherId,user.id).run();
+        await publishRealtime(env,"dm:read",{readerId:String(user.id)},{userId:String(otherId)});
+        const result = await env.DB.prepare("SELECT m.id,m.content,m.created_at,m.sender_id,u.username,m.media_id,m.read_at,CASE WHEN mf.id IS NOT NULL THEN '/api/media/' || mf.id ELSE NULL END AS media_url FROM dm_messages m JOIN users u ON u.id=m.sender_id LEFT JOIN media_files mf ON mf.id=m.media_id WHERE (m.sender_id=? AND m.recipient_id=?) OR (m.sender_id=? AND m.recipient_id=?) ORDER BY m.created_at DESC LIMIT 100").bind(user.id,otherId,otherId,user.id).all();
         return Response.json({ messages: result.results.reverse() });
       }
       const body = await request.json();
@@ -326,6 +346,28 @@ export default {
     if (profileMatch && request.method === "GET") {
       const profile = await env.DB.prepare("SELECT id,username,avatar,banner,bio,custom_status,status,created_at FROM users WHERE id=?").bind(Number(profileMatch[1])).first();
       if (!profile) return Response.json({ error: "Пользователь не найден" }, { status: 404 });
+      const profileId = Number(profileMatch[1]);
+      const [friends, communities, channelMessages, directMessages] = await Promise.all([
+        env.DB.prepare("SELECT COUNT(*) AS total FROM friend_requests WHERE status='accepted' AND (requester_id=? OR recipient_id=?)").bind(profileId, profileId).first(),
+        env.DB.prepare("SELECT COUNT(*) AS total FROM memberships WHERE user_id=?").bind(profileId).first(),
+        env.DB.prepare("SELECT COUNT(*) AS total FROM messages WHERE user_id=?").bind(profileId).first(),
+        env.DB.prepare("SELECT COUNT(*) AS total FROM dm_messages WHERE sender_id=?").bind(profileId).first()
+      ]);
+      const stats = { friends: friends?.total || 0, communities: communities?.total || 0, messages: (channelMessages?.total || 0) + (directMessages?.total || 0) };
+      profile.stats = stats;
+      const xp = stats.messages * 5 + stats.friends * 25 + stats.communities * 50;
+      const level = Math.floor(Math.sqrt(xp / 100)) + 1;
+      const levelStart = (level - 1) * (level - 1) * 100;
+      const nextLevel = level * level * 100;
+      profile.progress = { xp, level, current: xp - levelStart, required: nextLevel - levelStart, percent: Math.min(100, Math.floor(((xp - levelStart) / (nextLevel - levelStart)) * 100)) };
+      profile.achievements = [
+        { id: "hello", icon: "✉", title: "Первое слово", description: "Отправь первое сообщение", current: Math.min(stats.messages,1), target: 1, unlocked: stats.messages >= 1 },
+        { id: "talkative", icon: "💬", title: "На одной волне", description: "Отправь 100 сообщений", current: Math.min(stats.messages,100), target: 100, unlocked: stats.messages >= 100 },
+        { id: "friend", icon: "🤝", title: "Не один", description: "Найди первого друга", current: Math.min(stats.friends,1), target: 1, unlocked: stats.friends >= 1 },
+        { id: "popular", icon: "⭐", title: "Своя компания", description: "Собери 5 друзей", current: Math.min(stats.friends,5), target: 5, unlocked: stats.friends >= 5 },
+        { id: "founder", icon: "🏠", title: "Основатель", description: "Вступи в первое сообщество", current: Math.min(stats.communities,1), target: 1, unlocked: stats.communities >= 1 },
+        { id: "explorer", icon: "🌐", title: "Исследователь", description: "Стань участником 3 сообществ", current: Math.min(stats.communities,3), target: 3, unlocked: stats.communities >= 3 }
+      ];
       return Response.json({ profile });
     }
 
@@ -538,6 +580,22 @@ class ZunoRealtimeRoom {
       return;
     }
 
+    if (event === "dm:typing:start" || event === "dm:typing:stop") {
+      const toUserId=String(data.toUserId||"");
+      if(!/^\d+$/.test(toUserId)||toUserId===String(own.userId))return;
+      const friendship=await this.env.DB.prepare("SELECT 1 AS ok FROM friend_requests WHERE status='accepted' AND ((requester_id=? AND recipient_id=?) OR (requester_id=? AND recipient_id=?))").bind(own.userId,toUserId,toUserId,own.userId).first();
+      if(!friendship)return;
+      this.broadcast("dm:typing",{user_id:own.userId,username:own.username,active:event==="dm:typing:start"},a=>String(a.userId)===toUserId,socket);
+      return;
+    }
+
+    if (event === "typing:start" || event === "typing:stop") {
+      const channelId=String(Number(data.channelId));
+      if (!channelId || !(own.channels || []).includes(channelId)) return;
+      this.broadcast("typing:update",{channel_id:channelId,user_id:own.userId,username:own.username,active:event==="typing:start"},a=>(a.channels||[]).includes(channelId),socket);
+      return;
+    }
+
     if (event === "channel:leave") {
       const channelId = String(data.channelId ?? data);
       own.channels = (own.channels || []).filter(id => id !== channelId);
@@ -623,6 +681,10 @@ class ZunoRealtimeRoom {
     await this.ready;
     const own=this.attachment(socket);
     this.leaveVoice(socket,own);
+    const anotherSession=this.peers().some(p=>p!==socket&&this.attachment(p).userId===own.userId);
+    if(!anotherSession&&own.userId){
+      await this.env.DB.prepare("UPDATE users SET last_seen_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(own.userId).run();
+    }
     for(const [id,call] of this.calls) {
       if(call.callerSocketId===own.id||call.calleeSocketId===own.id) {
         const peerId=call.callerSocketId===own.id?call.calleeSocketId:call.callerSocketId;

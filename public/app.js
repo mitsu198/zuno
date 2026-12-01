@@ -19,7 +19,7 @@ class ZunoSocket {
 }
 
 const $ = s => document.querySelector(s);
-const state = { token: localStorage.getItem("zuno_token"), user: null, communities: [], community: null, channels: [], channel: null, dmUser: null, friendsMode: false, socket: null, call: null, mode: "login", voiceRoom: null, voiceStream: null, voicePeers: new Map(), voiceScreenStream: null, voiceScreenSenders: new Map(), voiceMembers: [], voiceAudioContext: null, voiceMeters: new Map(), voiceMeterFrame: null, preferences: {}, replyTo: null };
+const state = { token: localStorage.getItem("zuno_token"), user: null, communities: [], community: null, channels: [], channel: null, dmUser: null, friendsMode: false, socket: null, call: null, mode: "login", voiceRoom: null, voiceStream: null, voicePeers: new Map(), voiceScreenStream: null, voiceScreenSenders: new Map(), voiceMembers: [], voiceAudioContext: null, voiceMeters: new Map(), voiceMeterFrame: null, preferences: {}, replyTo: null, typingTimeout: null, typingActive: false, typingHideTimeout: null };
 const api = async (url, options={}) => {
   const res = await fetch(url,{...options,headers:{"Content-Type":"application/json",...(state.token?{Authorization:"Bearer "+state.token}:{}),...(options.headers||{})}});
   const data = await res.json().catch(()=>({}));
@@ -116,6 +116,16 @@ async function bootChat(){
     if(state.socket)state.socket.disconnect();
     state.socket=new ZunoSocket(state.token);
     state.socket.on("message:new",m=>{if(!state.dmUser&&state.channel&&String(m.channel_id)===String(state.channel.id))appendMessage(m)});
+    state.socket.on("dm:typing",d=>{
+      if(state.dmUser&&String(d.user_id)===String(state.dmUser.id)){
+        const el=$("#typingIndicator");el.textContent=d.active?(d.username+" печатает…"):"";el.classList.toggle("visible",!!d.active);
+      }
+    });
+    state.socket.on("typing:update",d=>{
+      if(!state.dmUser&&state.channel&&String(d.channel_id)===String(state.channel.id)&&String(d.user_id)!==String(state.user.id)){
+        const el=$("#typingIndicator");el.textContent=d.active?(d.username+" печатает…"):"";el.classList.toggle("visible",!!d.active);
+      }
+    });
     state.socket.on("connect_error",()=>toast("Соединение потеряно. Переподключаемся…"));
     state.socket.on("connect",()=>{if(state.channel)state.socket.emit("channel:join",state.channel.id)});
     state.socket.on("message:updated",m=>{
@@ -132,11 +142,15 @@ async function bootChat(){
         const el=$('#messageList').querySelector('[data-id="'+m.id+'"]');if(el)renderMessageReactions(el,m.reactions||[]);
       }
     });
-    state.socket.on("dm:new",m=>{if(state.dmUser&&String(m.sender_id)===String(state.dmUser.id))appendMessage(m)});
+    state.socket.on("dm:new",m=>{
+      if(state.dmUser&&String(m.sender_id)===String(state.dmUser.id)){appendMessage(m);api("/api/dms/"+m.sender_id+"/read",{method:"POST"}).catch(()=>{})}
+      else{const id=String(m.sender_id);dmUnreadByUser[id]=Number(dmUnreadByUser[id]||0)+1;if(state.friendsMode)showFriends()}
+    });
+    state.socket.on("dm:read",d=>{if(state.dmUser&&String(state.dmUser.id)===String(d.readerId)){$("#messageList").querySelectorAll(".dm-read-status").forEach(n=>{n.textContent="Прочитано";n.classList.add("is-read")})}});
     state.socket.on("friend:request",m=>{toast(m.username+" отправил заявку в друзья");if(state.friendsMode)showFriends()});
     state.socket.on("friend:accepted",m=>{toast(m.username+" теперь у тебя в друзьях");if(state.friendsMode)showFriends()});
-    state.socket.on("notification:new",n=>{notificationItems.unshift(n);notificationItems=notificationItems.slice(0,40);renderNotifications();toast("Новое уведомление")});
-    state.socket.on("call:incoming",onIncomingCall);
+    state.socket.on("notification:new",n=>{notificationItems.unshift(n);notificationItems=notificationItems.slice(0,40);renderNotifications();playNotificationTone(n.kind==="friend_request"||n.kind==="friend_accepted"?"friend":"message");showDesktopNotification(n);toast("Новое уведомление")});
+    state.socket.on("call:incoming",data=>{playNotificationTone("call");onIncomingCall(data)});
     state.socket.on("call:ringing",({callId})=>{if(state.call)state.call.callId=callId});
     state.socket.on("call:accepted",onCallAccepted);
     state.socket.on("call:signal",onCallSignal);
@@ -168,8 +182,9 @@ async function selectCommunity(c){
   if(state.channels.length)await selectChannel(state.channels[0]);else showWelcome();
 }
 async function selectChannel(ch){
+  $("#dmBackButton").classList.add("hidden");
   $("#startAudioCall").classList.add("hidden");$("#startVideoCall").classList.add("hidden");
-  closeMobileSidebar();state.dmUser=null;state.friendsMode=false;state.channel=ch;state.replyTo=null;$("#friendsView").classList.add("hidden");$("#welcome").classList.add("hidden");$("#messageList").classList.remove("hidden");$("#messageForm").classList.remove("hidden");
+  if(state.typingActive){state.typingActive=false;clearTimeout(state.typingTimeout);state.socket?.emit(state.dmUser?"dm:typing:stop":"typing:stop",state.dmUser?{toUserId:state.dmUser.id}:{channelId:state.channel?.id})}closeMobileSidebar();state.dmUser=null;state.friendsMode=false;state.channel=ch;state.replyTo=null;$("#typingIndicator").textContent="";$("#typingIndicator").classList.remove("visible");$("#friendsView").classList.add("hidden");$("#welcome").classList.add("hidden");$("#messageList").classList.remove("hidden");$("#messageForm").classList.remove("hidden");
   $("#channelTitle").textContent=ch.name;$("#messageInput").placeholder="Написать в #"+ch.name+"...";
   [...$("#channelList").children].forEach((el,i)=>el.classList.toggle("active",state.channels[i]?.id===ch.id));
   if(state.socket)state.socket.emit("channel:join",ch.id);
@@ -219,6 +234,7 @@ function appendMessage(m){
   if(m.media_url){const image=document.createElement("img");image.className="message-image";image.src=m.media_url;image.alt="Изображение";image.loading="lazy";image.onclick=()=>showImageLightbox(m.media_url);body.append(image)}
   el.append(avatar,body);
   const own=String(m.user_id??m.sender_id)===String(state.user?.id);
+  if(state.dmUser&&own){const receipt=document.createElement("small");receipt.className="dm-read-status";receipt.textContent=m.read_at?"Прочитано":"Отправлено";if(m.read_at)receipt.classList.add("is-read");body.append(receipt)}
   if(!state.dmUser){
     const actions=document.createElement("div");actions.className="message-actions";
     const reply=document.createElement("button");reply.type="button";reply.textContent="↩";reply.title="Ответить";reply.onclick=()=>{state.replyTo={id:m.id,username:m.user?.username||m.username||"Участник",content:m.content};$("#messageInput").placeholder="Ответ "+state.replyTo.username+"…";$("#messageInput").focus()};actions.append(reply);
@@ -242,8 +258,18 @@ function appendMessage(m){
 }
 $("#composerPlus").onclick=()=>pickImage("message");
 $("#miniAvatar").onclick=()=>openProfile();$("#profileAvatar").onclick=()=>openProfile();
+$("#messageInput").addEventListener("input",()=>{
+  if((!state.channel&&!state.dmUser)||!state.socket)return;
+  const event=state.dmUser?"dm:typing":"typing";
+  const payload=state.dmUser?{toUserId:state.dmUser.id}:{channelId:state.channel.id};
+  if(!state.typingActive){state.typingActive=true;state.socket.emit(event+":start",payload)}
+  clearTimeout(state.typingTimeout);
+  state.typingTimeout=setTimeout(()=>{
+    state.typingActive=false;state.socket?.emit(event+":stop",payload);
+  },1100);
+});
 $("#messageForm").onsubmit=async e=>{
-  e.preventDefault();const content=$("#messageInput").value.trim();if(!content||(!state.channel&&!state.dmUser))return;$("#messageInput").value="";
+  e.preventDefault();const content=$("#messageInput").value.trim();if(!content||(!state.channel&&!state.dmUser))return;$("#messageInput").value="";if(state.typingActive){state.typingActive=false;clearTimeout(state.typingTimeout);state.socket?.emit(state.dmUser?"dm:typing:stop":"typing:stop",state.dmUser?{toUserId:state.dmUser.id}:{channelId:state.channel?.id})}
   try{
     const url=state.dmUser?"/api/dms/"+state.dmUser.id:"/api/channels/"+state.channel.id+"/messages";
     const payload={content};if(state.channel&&state.replyTo)payload.reply_to=state.replyTo.id;
@@ -387,6 +413,33 @@ $("#voiceMute").onclick=()=>{const t=state.voiceStream?.getAudioTracks()[0];if(!
 
 
 let notificationItems=[];
+let notificationFilter="all";
+let dmUnreadByUser={};
+let notificationSoundEnabled=localStorage.getItem("zuno_notification_sound")!=="off";
+let notificationAudioContext=null;
+function syncNotificationControls(){
+  const sound=$("#notificationSoundToggle");if(sound){sound.textContent="Звук: "+(notificationSoundEnabled?"вкл.":"выкл.");sound.setAttribute("aria-pressed",String(notificationSoundEnabled));}
+  const desktop=$("#enableDesktopNotifications");if(desktop){desktop.textContent=("Notification" in window&&Notification.permission==="granted")?"Системные: включены":"Разрешить системные";desktop.disabled=!("Notification" in window);}
+}
+function playNotificationTone(kind="message"){
+  if(!notificationSoundEnabled)return;
+  try{
+    const AudioCtx=window.AudioContext||window.webkitAudioContext;if(!AudioCtx)return;
+    notificationAudioContext=notificationAudioContext||new AudioCtx();
+    if(notificationAudioContext.state==="suspended")notificationAudioContext.resume();
+    const now=notificationAudioContext.currentTime;
+    const osc=notificationAudioContext.createOscillator(),gain=notificationAudioContext.createGain();
+    osc.type="sine";osc.frequency.setValueAtTime(kind==="call"?660:kind==="friend"?560:740,now);
+    osc.frequency.exponentialRampToValueAtTime(kind==="call"?880:kind==="friend"?740:990,now+.12);
+    gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(.075,now+.018);gain.gain.exponentialRampToValueAtTime(.0001,now+.22);
+    osc.connect(gain);gain.connect(notificationAudioContext.destination);osc.start(now);osc.stop(now+.23);
+  }catch(error){console.debug("Notification sound unavailable",error)}
+}
+function showDesktopNotification(n){
+  if(!("Notification" in window)||Notification.permission!=="granted"||document.visibilityState==="visible")return;
+  const label=notificationLabel(n);
+  try{const notice=new Notification("ZUNO · "+label.title,{body:label.body,tag:"zuno-"+n.id});notice.onclick=()=>{window.focus();notice.close();};}catch(error){console.debug("Desktop notification unavailable",error)}
+}
 function notificationLabel(n){
   const who=n.actor?.username||"Пользователь";
   if(n.kind==="friend_request")return {title:"Новая заявка в друзья",body:who+" хочет добавить тебя"};
@@ -398,8 +451,15 @@ function renderNotifications(){
   const list=$("#notificationsList");if(!list)return;list.innerHTML="";
   const unread=notificationItems.filter(n=>!n.read_at).length;
   const badge=$("#notificationBadge");badge.textContent=unread>99?"99+":String(unread);badge.classList.toggle("hidden",!unread);
-  if(!notificationItems.length){list.innerHTML='<p class="notification-empty">Пока уведомлений нет</p>';return}
-  notificationItems.forEach(n=>{
+  const filtered=notificationItems.filter(n=>{
+    if(notificationFilter==="unread")return !n.read_at;
+    if(notificationFilter==="messages")return n.kind==="dm";
+    if(notificationFilter==="friends")return n.kind==="friend_request"||n.kind==="friend_accepted";
+    return true;
+  });
+  document.querySelectorAll("[data-notification-filter]").forEach(button=>button.classList.toggle("active",button.dataset.notificationFilter===notificationFilter));
+  if(!filtered.length){const empty=document.createElement("p");empty.className="notification-empty";empty.textContent=notificationItems.length?(notificationFilter==="unread"?"Непрочитанных уведомлений нет":notificationFilter==="messages"?"Пока нет сообщений":notificationFilter==="friends"?"Пока нет событий с друзьями":"Здесь пока пусто"):"Пока уведомлений нет";list.append(empty);return}
+  filtered.forEach(n=>{
     const row=document.createElement("button");row.type="button";row.className="notification-item"+(!n.read_at?" unread":"");
     const avatar=document.createElement("span");avatar.className="notification-avatar";avatar.textContent=initials(n.actor?.username||"Z");
     const copy=document.createElement("span");copy.className="notification-copy";
@@ -422,13 +482,25 @@ async function loadNotifications(){
   catch(e){console.warn("Notifications unavailable",e.message)}
 }
 $("#notificationsButton").onclick=async()=>{$("#notificationsPanel").classList.toggle("hidden");if(!$("#notificationsPanel").classList.contains("hidden"))await loadNotifications()};
+document.querySelectorAll("[data-notification-filter]").forEach(button=>button.addEventListener("click",()=>{notificationFilter=button.dataset.notificationFilter;renderNotifications()}));
+$("#notificationSoundToggle").onclick=()=>{notificationSoundEnabled=!notificationSoundEnabled;localStorage.setItem("zuno_notification_sound",notificationSoundEnabled?"on":"off");syncNotificationControls();if(notificationSoundEnabled)playNotificationTone("message")};
+$("#enableDesktopNotifications").onclick=async()=>{if(!("Notification" in window)){toast("Браузер не поддерживает системные уведомления");return}try{const permission=await Notification.requestPermission();syncNotificationControls();toast(permission==="granted"?"Системные уведомления включены": "Разрешение на уведомления не выдано")}catch(e){toast("Не удалось запросить разрешение")}};
+syncNotificationControls();
 $("#markAllNotifications").onclick=async()=>{
   try{await api("/api/notifications/read-all",{method:"POST"});notificationItems.forEach(n=>n.read_at=n.read_at||new Date().toISOString());renderNotifications()}
   catch(e){toast(e.message)}
 };
 document.addEventListener("click",e=>{if(!e.target.closest("#notificationsPanel")&&!e.target.closest("#notificationsButton"))$("#notificationsPanel")?.classList.add("hidden")});
 
+function formatLastSeen(date){
+  const seconds=Math.max(0,Math.floor((Date.now()-date.getTime())/1000));
+  if(seconds<60)return "только что";
+  if(seconds<3600)return Math.floor(seconds/60)+" мин. назад";
+  if(seconds<86400)return Math.floor(seconds/3600)+" ч. назад";
+  return "был(а) "+date.toLocaleDateString("ru-RU",{day:"numeric",month:"short"});
+}
 async function showFriends(){
+  $("#dmBackButton").classList.add("hidden");
   $("#startAudioCall").classList.add("hidden");$("#startVideoCall").classList.add("hidden");
   if(state.socket&&state.channel)state.socket.emit("channel:leave",state.channel.id);
   closeMobileSidebar();state.friendsMode=true;state.dmUser=null;state.channel=null;
@@ -436,14 +508,24 @@ async function showFriends(){
   $("#friendsView").classList.remove("hidden");$("#channelTitle").textContent="Друзья";
   $("#friendNotice").textContent="";
   try{
-    const d=await api("/api/friends");
+    const [d,unreadData,recentData]=await Promise.all([api("/api/friends"),api("/api/dms/unread"),api("/api/dms/recent")]);
+    dmUnreadByUser=unreadData.unread||{};
     $("#friendsList").innerHTML="";$("#incomingList").innerHTML="";
+    $("#recentDmsList").innerHTML="";
+    if(!recentData.conversations.length)$("#recentDmsList").innerHTML='<p class="empty-friends">Переписки появятся здесь после первого сообщения.</p>';
+    recentData.conversations.forEach(c=>{const row=document.createElement("button");row.type="button";row.className="recent-dm-row";const avatar=document.createElement("span");avatar.className="user-avatar";avatar.textContent=initials(c.username);if(c.avatar)applyAvatar(avatar,c.avatar);const info=document.createElement("span");info.className="recent-dm-info";const name=document.createElement("b");name.textContent=c.username;const preview=document.createElement("small");preview.textContent=c.last_message||"Вложение";const time=document.createElement("time");time.textContent=new Date(c.last_message_at).toLocaleString("ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});info.append(name,preview);row.append(avatar,info,time);if(Number(c.unread_count)){const badge=document.createElement("span");badge.className="dm-unread-badge";badge.textContent=Number(c.unread_count)>99?"99+":String(c.unread_count);row.append(badge)}row.onclick=()=>openDm({id:c.id,username:c.username,avatar:c.avatar});$("#recentDmsList").append(row)});
     if(!d.friends.length)$("#friendsList").innerHTML='<p class="empty-friends">Пока здесь пусто. Добавь друга по никнейму.</p>';
     d.friends.forEach(f=>{
       const row=document.createElement("button");row.className="friend-row";
       const av=document.createElement("span");av.className="user-avatar";av.textContent=initials(f.username);
-      const info=document.createElement("span");info.className="friend-info";const name=document.createElement("b");name.textContent=f.username;const status=document.createElement("small");status.textContent=f.status==="online"?"В сети":"Не в сети";info.append(name,status);
-      const dm=document.createElement("span");dm.className="friend-dm";dm.textContent="Написать ↗";row.append(av,info,dm);row.onclick=()=>openDm(f);$("#friendsList").append(row);
+      const info=document.createElement("span");info.className="friend-info";const name=document.createElement("b");name.textContent=f.username;const status=document.createElement("small");
+      const presenceLabels={online:"В сети",idle:"Не активен",dnd:"Не беспокоить",offline:"Не в сети"};
+      status.textContent=presenceLabels[f.status]||"Не в сети";status.className="friend-presence friend-presence-"+(f.status||"offline");
+      if((!f.status||f.status==="offline")&&f.last_seen_at){const seen=new Date(f.last_seen_at);if(!Number.isNaN(seen.getTime()))status.textContent+=" · "+formatLastSeen(seen)}
+      info.append(name,status);
+      const dm=document.createElement("span");dm.className="friend-dm";dm.textContent="Написать ↗";row.append(av,info,dm);
+      const unread=Number(dmUnreadByUser[String(f.id)]||0);if(unread){const badge=document.createElement("span");badge.className="dm-unread-badge";badge.textContent=unread>99?"99+":String(unread);row.append(badge)}
+      row.onclick=()=>openDm(f);$("#friendsList").append(row);
     });
     if(!d.incoming.length)$("#incomingList").innerHTML='<p class="empty-friends">Нет новых заявок.</p>';
     d.incoming.forEach(f=>{
@@ -455,22 +537,26 @@ async function showFriends(){
   }catch(e){toast(e.message)}
 }
 async function openDm(friend){
+  $("#dmBackButton").classList.remove("hidden");
+  if(state.typingActive){state.typingActive=false;clearTimeout(state.typingTimeout);state.socket?.emit(state.dmUser?"dm:typing:stop":"typing:stop",state.dmUser?{toUserId:state.dmUser.id}:{channelId:state.channel?.id})}
   if(state.socket&&state.channel)state.socket.emit("channel:leave",state.channel.id);
-  state.dmUser=friend;state.channel=null;state.friendsMode=false;
+  state.dmUser=friend;state.channel=null;state.friendsMode=false;$("#typingIndicator").textContent="";$("#typingIndicator").classList.remove("visible");
   $("#startAudioCall").classList.remove("hidden");$("#startVideoCall").classList.remove("hidden");
   $("#friendsView").classList.add("hidden");$("#welcome").classList.add("hidden");
   $("#messageList").classList.remove("hidden");$("#messageForm").classList.remove("hidden");
   $("#channelTitle").textContent=friend.username;$("#messageInput").placeholder="Написать "+friend.username+"...";
   $("#messageList").innerHTML="";
-  try{const d=await api("/api/dms/"+friend.id);d.messages.forEach(m=>appendMessage({...m,user:{username:m.username}}))}
+  try{const d=await api("/api/dms/"+friend.id);dmUnreadByUser[String(friend.id)]=0;d.messages.forEach(m=>appendMessage({...m,user:{username:m.username}}))}
   catch(e){toast(e.message)}
 }
+$("#dmBackButton").onclick=showFriends;
 $("#friendsButton").onclick=showFriends;
 $("#settingsButton").onclick=openSettings;
 $("#settingsButtonSide").onclick=openSettings;
 $("#searchButton").onclick=openSearch;
 $("#mobileMenuButton").onclick=()=>{document.body.classList.add("mobile-sidebar-open");$("#mobileSidebarBackdrop").classList.remove("hidden")};
 $("#mobileSidebarBackdrop").onclick=closeMobileSidebar;
+$("#friendSearch").oninput=()=>{const q=$("#friendSearch").value.trim().toLocaleLowerCase();document.querySelectorAll("#friendsList .friend-row").forEach(row=>{row.classList.toggle("hidden",!row.textContent.toLocaleLowerCase().includes(q))});document.querySelectorAll("#recentDmsList .recent-dm-row").forEach(row=>{row.classList.toggle("hidden",!row.textContent.toLocaleLowerCase().includes(q))})};
 $("#sendFriendRequest").onclick=async()=>{
   const username=$("#friendUsername").value.trim();if(!username)return;
   try{const d=await api("/api/friends/request",{method:"POST",body:JSON.stringify({username})});$("#friendUsername").value="";$("#friendNotice").textContent=d.message||"Готово";await showFriends()}
@@ -479,11 +565,24 @@ $("#sendFriendRequest").onclick=async()=>{
 
 
 function showCallOverlay(){ $("#callOverlay").classList.remove("hidden"); }
+function setCallStatus(value){const el=$("#callStatus");if(el)el.textContent=value}
+function startCallClock(c){
+  if(!c||c.clockStarted)return;c.clockStarted=true;c.startedAt=Date.now();
+  const el=$("#callDuration");el.classList.remove("hidden");
+  const tick=()=>{if(state.call!==c)return;const sec=Math.floor((Date.now()-c.startedAt)/1000);el.textContent=String(Math.floor(sec/60)).padStart(2,"0")+":"+String(sec%60).padStart(2,"0")};
+  tick();c.clockTimer=setInterval(tick,1000);
+}
+function callMediaError(error){
+  if(error?.name==="NotAllowedError"||error?.name==="PermissionDeniedError")return "Разреши доступ к микрофону и камере в настройках браузера";
+  if(error?.name==="NotFoundError"||error?.name==="DevicesNotFoundError")return "Не найдены микрофон или камера";
+  if(error?.name==="NotReadableError"||error?.name==="TrackStartError")return "Устройство уже используется другим приложением";
+  return "Не удалось включить устройства: "+(error?.message||"неизвестная ошибка");
+}
 function hideCallOverlay(){ $("#callOverlay").classList.add("hidden"); }
 function onIncomingCall(data){
   if(state.call){state.socket.emit("call:reject",{callId:data.callId});return;}
   state.call={...data,incoming:true,accepted:false,pc:null,localStream:null,remoteStream:null,pendingIce:[]};
-  $("#callTitle").textContent=data.from.username;
+  $("#callTitle").textContent=data.from.username;$("#callAvatar").textContent=initials(data.from.username);$("#callDuration").classList.add("hidden");$("#callDuration").textContent="00:00";
   $("#callStatus").textContent=data.mode==="video"?"Входящий видеозвонок":"Входящий аудиозвонок";
   $("#callAccept").classList.remove("hidden");$("#callReject").classList.remove("hidden");
   $("#callMute").classList.add("hidden");$("#callCamera").classList.add("hidden");$("#callHangup").classList.add("hidden");
@@ -496,20 +595,30 @@ async function prepareCallMedia(){
   c.localStream=await navigator.mediaDevices.getUserMedia({audio:true,video:c.mode==="video"});
   $("#localVideo").srcObject=c.localStream;
   $("#callMute").classList.remove("hidden");$("#callHangup").classList.remove("hidden");
+  $("#callScreenShare").classList.remove("hidden");
   if(c.mode==="video")$("#callCamera").classList.remove("hidden");
   return c.localStream;
 }
 function makePeerConnection(){
   const c=state.call;
   c.pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"},{urls:"stun:stun1.l.google.com:19302"}]});
-  c.localStream.getTracks().forEach(track=>c.pc.addTrack(track,c.localStream));
+  c.localStream.getTracks().forEach(track=>{
+    const sender=c.pc.addTrack(track,c.localStream);
+    if(track.kind==="video")c.cameraSender=sender;
+  });
+  if(!c.cameraSender)c.cameraSender=c.pc.addTransceiver("video",{direction:"sendrecv"}).sender;
   c.pc.onicecandidate=e=>{if(e.candidate)state.socket.emit("call:signal",{callId:c.callId,payload:{candidate:e.candidate}})};
   c.pc.ontrack=e=>{
-    c.remoteStream=e.streams[0];$("#remoteVideo").srcObject=c.remoteStream;$("#remoteAudio").srcObject=c.remoteStream;$("#callVideoStage").classList.add("has-remote");
-    $("#callStatus").textContent="На связи";
+    c.remoteStream=e.streams[0]||c.remoteStream||new MediaStream();if(!e.streams[0]&&!c.remoteStream.getTracks().includes(e.track))c.remoteStream.addTrack(e.track);$("#remoteVideo").srcObject=c.remoteStream;$("#remoteAudio").srcObject=c.remoteStream;
+    if(c.mode==="video"&&e.track.kind==="video")$("#callVideoStage").classList.add("has-remote");else if(c.mode==="audio")$("#callVideoStage").classList.remove("has-remote");
+    if(c.pc.connectionState==="connected"){setCallStatus("На связи");startCallClock(c)}
   };
   c.pc.onconnectionstatechange=()=>{
-    if(c.pc&&["failed","disconnected","closed"].includes(c.pc.connectionState)&&state.call)$("#callStatus").textContent="Соединение прервано";
+    if(!c.pc||state.call!==c)return;
+    if(c.pc.connectionState==="connected"){setCallStatus("На связи");startCallClock(c)}
+    else if(c.pc.connectionState==="connecting")setCallStatus("Соединяемся…");
+    else if(c.pc.connectionState==="disconnected")setCallStatus("Восстанавливаем соединение…");
+    else if(c.pc.connectionState==="failed")setCallStatus("Не удалось установить соединение");
   };
 }
 async function startCall(mode){
@@ -519,26 +628,26 @@ async function startCall(mode){
   state.call={peer:state.dmUser,mode,incoming:false,accepted:false,pc:null,localStream:null,remoteStream:null,pendingIce:[]};
   try{
     await prepareCallMedia();
-    $("#callTitle").textContent=state.dmUser.username;$("#callStatus").textContent="Вызов...";
+    $("#callTitle").textContent=state.dmUser.username;$("#callAvatar").textContent=initials(state.dmUser.username);$("#callDuration").classList.add("hidden");$("#callDuration").textContent="00:00";setCallStatus("Вызов...");
     $("#callAccept").classList.add("hidden");$("#callReject").classList.add("hidden");$("#callCamera").classList.toggle("hidden",mode!=="video");
     $("#callVideoStage").classList.toggle("audio-only",mode==="audio");showCallOverlay();
     state.socket.emit("call:invite",{toUserId:state.dmUser.id,mode});
-  }catch(e){finishCall("",false);toast(e.message==="Permission denied"?"Разреши доступ к микрофону и камере":("Не удалось включить устройства: "+e.message))}
+  }catch(e){finishCall("",false);toast(callMediaError(e))}
 }
 async function acceptCall(){
   const c=state.call;if(!c)return;
   try{
     await prepareCallMedia();makePeerConnection();c.accepted=true;
-    $("#callAccept").classList.add("hidden");$("#callReject").classList.add("hidden");$("#callStatus").textContent="Подключаемся...";
+    $("#callAccept").classList.add("hidden");$("#callReject").classList.add("hidden");setCallStatus("Подключаемся…");
     state.socket.emit("call:accept",{callId:c.callId});
-  }catch(e){toast("Не удалось получить доступ к микрофону/камере");state.socket.emit("call:reject",{callId:c.callId});finishCall("",false)}
+  }catch(e){toast(callMediaError(e));state.socket.emit("call:reject",{callId:c.callId});finishCall("",false)}
 }
 async function onCallAccepted(data){
   const c=state.call;if(!c||c.callId!==data.callId)return;
   c.accepted=true;
   if(!c.pc)makePeerConnection();
   if(data.role==="caller"){
-    try{const offer=await c.pc.createOffer();await c.pc.setLocalDescription(offer);state.socket.emit("call:signal",{callId:c.callId,payload:{description:c.pc.localDescription}});$("#callStatus").textContent="Соединяем...";
+    try{const offer=await c.pc.createOffer();await c.pc.setLocalDescription(offer);state.socket.emit("call:signal",{callId:c.callId,payload:{description:c.pc.localDescription}});setCallStatus("Соединяемся…");
     }catch{toast("Не удалось создать соединение");finishCall("",true)}
   }
 }
@@ -559,10 +668,14 @@ async function onCallSignal({callId,payload}){
 }
 function finishCall(message="",notify=true){
   const c=state.call;if(!c)return;
+  if(c.clockTimer)clearInterval(c.clockTimer);
   if(notify&&c.callId)state.socket?.emit("call:end",{callId:c.callId});
+  if(c.screenStream)c.screenStream.getTracks().forEach(t=>t.stop());
   if(c.localStream)c.localStream.getTracks().forEach(t=>t.stop());
   if(c.pc)c.pc.close();
-  $("#localVideo").srcObject=null;$("#remoteVideo").srcObject=null;$("#remoteAudio").srcObject=null;$("#callVideoStage").classList.remove("has-remote");
+  $("#callScreenShare").classList.remove("active");
+  $("#callScreenShare").textContent="Показать экран";
+  $("#localVideo").srcObject=null;$("#remoteVideo").srcObject=null;$("#remoteAudio").srcObject=null;$("#callVideoStage").classList.remove("has-remote");$("#callDuration").classList.add("hidden");$("#callDuration").textContent="00:00";
   $("#callMute").classList.remove("muted");$("#callCamera").classList.remove("muted");
   state.call=null;hideCallOverlay();if(message)toast(message);
 }
@@ -579,6 +692,33 @@ $("#callCamera").onclick=()=>{
   const t=state.call?.localStream?.getVideoTracks()[0];if(!t)return;t.enabled=!t.enabled;
   $("#callCamera").classList.toggle("muted",!t.enabled);$("#callCamera").textContent=t.enabled?"Камера":"Камера выкл.";
 };
+$("#callScreenShare").onclick=async()=>{
+  const c=state.call;if(!c?.pc)return;
+  if(c.screenStream){
+    const track=c.localStream?.getVideoTracks()[0]||null;
+    try{await c.cameraSender.replaceTrack(track)}catch(e){toast("Не удалось вернуть камеру");return}
+    c.screenStream.getTracks().forEach(t=>t.stop());c.screenStream=null;
+    $("#callScreenShare").classList.remove("active");$("#callScreenShare").textContent="Показать экран";
+    $("#localVideo").srcObject=c.localStream;$("#callVideoStage").classList.toggle("audio-only",c.mode==="audio");
+    return;
+  }
+  if(!navigator.mediaDevices?.getDisplayMedia)return toast("Демонстрация экрана не поддерживается этим браузером");
+  try{
+    c.screenStream=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:{ideal:15,max:30}},audio:false});
+    const track=c.screenStream.getVideoTracks()[0];
+    await c.cameraSender.replaceTrack(track);
+    $("#localVideo").srcObject=c.screenStream;$("#callVideoStage").classList.remove("audio-only");
+    $("#callScreenShare").classList.add("active");$("#callScreenShare").textContent="Остановить показ";
+    track.onended=async()=>{
+      if(state.call!==c)return;
+      const camera=c.localStream?.getVideoTracks()[0]||null;
+      try{await c.cameraSender.replaceTrack(camera)}catch{}
+      c.screenStream?.getTracks().forEach(t=>t.stop());c.screenStream=null;
+      $("#localVideo").srcObject=c.localStream;$("#callScreenShare").classList.remove("active");$("#callScreenShare").textContent="Показать экран";
+      $("#callVideoStage").classList.toggle("audio-only",c.mode==="audio");
+    };
+  }catch(e){c.screenStream?.getTracks().forEach(t=>t.stop());c.screenStream=null;if(e.name!=="NotAllowedError")toast("Не удалось начать демонстрацию экрана")}
+};
 
 function applyTheme(theme){
   const value=theme==="light"?"light":"dark";
@@ -591,6 +731,26 @@ async function profileStatusLabel(status){
 function paintProfileAvatar(el,url,username){
   el.textContent=url?"":initials(username||"Z");
   el.style.backgroundImage=url?"url('"+url+"')":"";
+}
+function renderProfileAchievements(items){
+  const root=$("#profileAchievements");
+  root.replaceChildren();
+  (items||[]).forEach(item=>{
+    const card=document.createElement("div");
+    card.className="profile-achievement"+(item.unlocked?" is-unlocked":" is-locked");
+    const icon=document.createElement("span");icon.className="achievement-icon";icon.textContent=item.icon||"✦";
+    const body=document.createElement("div");body.className="achievement-copy";
+    const title=document.createElement("b");title.textContent=item.title||"Достижение";
+    const description=document.createElement("small");description.textContent=item.description||"";
+    body.append(title,description);
+    const progress=document.createElement("div");progress.className="achievement-progress";
+    const fill=document.createElement("span");fill.style.width=(item.target?Math.min(100,Math.floor((item.current/item.target)*100)):0)+"%";
+    const count=document.createElement("small");count.className="achievement-progress-count";count.textContent=String(item.current??0)+" / "+String(item.target??1);
+    progress.append(fill);body.append(progress,count);
+    const stateMark=document.createElement("span");stateMark.className="achievement-state";stateMark.textContent=item.unlocked?"✓":"🔒";
+    card.append(icon,body,stateMark);root.append(card);
+  });
+  if(!items||!items.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="Пока нет достижений";root.append(empty)}
 }
 async function openProfile(userId=null){
   const own=!userId||String(userId)===String(state.user.id);
@@ -606,21 +766,40 @@ async function openProfile(userId=null){
     $("#profileCardHandle").textContent="@"+(p.username||"user");
     $("#profileCardStatus").textContent=p.custom_status||"";
     $("#profileCardBio").textContent=p.bio||"Пользователь пока ничего не рассказал о себе.";
+    renderProfileAchievements(p.achievements);
+    $("#profileFriendCount").textContent=String(p.stats?.friends??0);
+    $("#profileCommunityCount").textContent=String(p.stats?.communities??0);
+    $("#profileMessageCount").textContent=String(p.stats?.messages??0);
+    $("#profileLevel").textContent=String(p.progress?.level??1);
+    const userLevel=p.progress?.level??1;
+    $("#profileRankTitle").textContent=userLevel>=50?"Легенда":userLevel>=35?"Мастер":userLevel>=20?"Эксперт":userLevel>=10?"Активист":userLevel>=5?"Участник":"Новичок";
+    $("#profileXp").textContent=String(p.progress?.xp??0)+" XP";
+    $("#profileXpNext").textContent=String(p.progress?.current??0)+" / "+String(p.progress?.required??100)+" XP до уровня "+String((p.progress?.level??1)+1);
+    $("#profileXpBar").style.width=String(p.progress?.percent??0)+"%";
     $("#profileCardSince").textContent=p.created_at?new Date(p.created_at).toLocaleDateString("ru-RU",{day:"numeric",month:"long",year:"numeric"}):"Недавно";
     $("#profileCardBanner").style.backgroundImage=p.banner?"linear-gradient(180deg,#14141a22,#14141a88),url('"+p.banner+"')":"";
     paintProfileAvatar($("#profileCardAvatar"),p.avatar,p.username);
     $("#profileStatusDot").dataset.status=p.status||"offline";
     $("#profileStatusDot").className="profile-status-dot status-"+(p.status||"offline");
     $("#profileAvatarEdit").classList.toggle("hidden",!own);
+    $("#profileVisitorActions").classList.toggle("hidden",own);
+    $("#profilePresenceLabel").textContent=({online:"● В сети",idle:"◷ Не активен",dnd:"⊘ Не беспокоить",invisible:"Не в сети",offline:"Не в сети"})[p.status||"offline"]||"Не в сети";
     $("#profileBannerEdit").classList.toggle("hidden",!own);
     $("#profileEditToggle").classList.toggle("hidden",!own);
     $("#profileReadView").classList.remove("hidden");$("#profileEditPanel").classList.add("hidden");
     if(own){
-      try{const f=await api("/api/friends");$("#profileFriendCount").textContent=String(f.friends.length)}catch{$("#profileFriendCount").textContent="—"}
       $("#profileEditStatus").value=p.custom_status||"";
       $("#profileEditBio").value=p.bio||"";
       $("#profileEditPresence").value=p.status||"online";
-    }else $("#profileFriendCount").textContent="—";
+    }else{
+      let isFriend=false;
+      try{const friends=await api("/api/friends");isFriend=(friends.friends||[]).some(friend=>String(friend.id)===String(p.id));}catch{}
+      const messageButton=$("#profileMessageButton"),friendButton=$("#profileFriendButton");
+      messageButton.disabled=!isFriend;messageButton.textContent=isFriend?"✉ Написать сообщение":"✉ Сначала добавь в друзья";
+      friendButton.classList.toggle("hidden",isFriend);
+      messageButton.onclick=()=>{if(isFriend){closeProfile();openDm({id:p.id,username:p.username,avatar:p.avatar})}};
+      friendButton.onclick=async()=>{friendButton.disabled=true;try{await api("/api/friends/request",{method:"POST",body:JSON.stringify({username:p.username})});friendButton.textContent="✓ Заявка отправлена";toast("Заявка отправлена")}catch(error){toast(error.message);friendButton.disabled=false}};
+    }
     $("#profileCardAvatar").onclick=()=>{if(own)pickImage("avatar")};
     $("#profileBannerEdit").onclick=()=>pickImage("banner");
     $("#profileAvatarEdit").onclick=()=>pickImage("avatar");

@@ -206,3 +206,195 @@ button:focus-visible,input:focus-visible{outline:2px solid #a89cff;outline-offse
 .message-actions button[title="Ответить"]{color:#a99cff}
 :root[data-theme="light"] .message-reply-preview{background:#eeedfa;color:#667087}
 @media(max-width:680px){.message-reply-preview{max-width:100%;font-size:10px}}
+
+/* ZUNO MEGA UPDATE — interaction polish, accessibility and responsive finishing */
+:root{
+  --zuno-glow:rgba(137,119,255,.22);
+  --zuno-border:rgba(255,255,255,.085);
+  --zuno-ease:cubic-bezier(.2,.8,.2,1);
+}
+html{scroll-behavior:smooth;scrollbar-color:#45405f transparent;scrollbar-width:thin}
+body{min-height:100dvh;overscroll-behavior-y:none}
+::selection{background:#8877ff55;color:#fff}
+button,[role="button"],a,input,textarea,select{-webkit-tap-highlight-color:transparent}
+button:disabled{opacity:.48;cursor:not-allowed;transform:none!important;box-shadow:none!important}
+input,textarea,select{accent-color:#9585ff}
+:focus-visible{outline:2px solid #aa9cff!important;outline-offset:3px}
+.workspace,.rail,.sidebar,.main-panel,.member-panel{min-height:0}
+.workspace{min-height:100dvh}
+.rail,.sidebar,.member-panel,.main-panel{overscroll-behavior:contain}
+.rail,.sidebar,.member-panel,.message-list,.friends-view,.voice-participants{scrollbar-width:thin;scrollbar-color:#3a3e52 transparent}
+.rail-logo,.community-icon,.rail-add,.rail-join,.icon-btn,.primary,.secondary,.send-btn,.voice-control,.call-control,.profile-action,.profile-save{
+  will-change:transform;
+}
+.rail-logo,.community-icon,.rail-add,.rail-join{transition:transform .22s var(--zuno-ease),border-radius .22s var(--zuno-ease),box-shadow .22s var(--zuno-ease),background .22s var(--zuno-ease)}
+.community-icon:hover,.rail-add:hover,.rail-join:hover{transform:translateY(-2px)}
+.icon-btn:hover,.secondary:hover,.profile-action:hover{transform:translateY(-1px)}
+.primary:hover,.send-btn:hover{transform:translateY(-2px)}
+.primary:active,.send-btn:active,.icon-btn:active{transform:scale(.97)}
+.field input:hover,.modal input:hover,.friend-add input:hover,.composer:hover{border-color:#ffffff25}
+.composer{transition:border-color .2s var(--zuno-ease),box-shadow .2s var(--zuno-ease),background .2s var(--zuno-ease)}
+.composer input{min-width:0}
+.message-list{overflow-x:hidden;overflow-y:auto;scroll-behavior:smooth}
+.message{animation:zunoRise .22s var(--zuno-ease) both}
+.message .user-avatar,.friend-row,.voice-participant{transition:transform .2s var(--zuno-ease),border-color .2s var(--zuno-ease),background .2s var(--zuno-ease),box-shadow .2s var(--zuno-ease)}
+.message .user-avatar:hover,.friend-row:hover{transform:translateY(-1px)}
+.message-actions{z-index:2}
+.message-actions button{transition:transform .16s var(--zuno-ease),background .16s,border-color .16s}
+.message-actions button:hover{transform:translateY(-2px)}
+.notification-badge{box-shadow:0 0 0 3px #151927,0 0 16px #ff6688aa}
+.notifications-panel,.modal,.profile-card,.voice-panel,.call-panel{backdrop-filter:blur(22px) saturate(1.12)}
+.notifications-panel{border:1px solid var(--zuno-border);box-shadow:0 22px 70px #0008}
+.profile-overlay,.voice-overlay,.call-overlay,.modal-backdrop{overscroll-behavior:contain}
+.profile-card,.modal,.voice-panel,.call-panel{max-height:min(92dvh,900px);overflow:auto}
+.profile-close,.modal-close{transition:transform .18s var(--zuno-ease),background .18s}
+.profile-close:hover,.modal-close:hover{transform:rotate(90deg);background:#ffffff18}
+.toast{max-width:min(92vw,460px);padding:12px 16px;line-height:1.45}
+.welcome,.friends-view{animation:zunoRise .28s var(--zuno-ease) both}
+.empty-state,.notification-empty{color:var(--muted)}
+.user-avatar.has-image{background-size:cover;background-position:center;background-repeat:no-repeat}
+img,video{max-width:100%}
+button,.icon-btn,.community-icon,.channel-item,.voice-room-item{touch-action:manipulation}
+@media(min-width:1500px){
+  .workspace{grid-template-columns:78px 280px minmax(420px,1fr) 270px}
+  .message-list{padding-left:clamp(34px,4vw,70px);padding-right:clamp(34px,4vw,70px)}
+}
+@media(max-width:1100px){
+  .member-panel{display:none}
+  .workspace{grid-template-columns:72px 250px minmax(0,1fr)}
+}
+@media(max-width:680px){
+  html,body{width:100%;overflow-x:hidden}
+  .workspace{width:100%;grid-template-columns:52px minmax(0,1fr);overflow:hidden}
+  .main-panel{width:100%;min-width:0}
+  .topbar{padding-left:8px;padding-right:8px;gap:6px}
+  .crumb{min-width:0;overflow:hidden}
+  .crumb b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .top-desc{display:none}
+  .top-actions{margin-left:auto;flex-shrink:0}
+  .top-actions .icon-btn{width:33px;height:33px}
+  .message-list{min-width:0;padding-bottom:18px}
+  .composer{width:auto;max-width:none}
+  .profile-overlay{padding:8px}
+  .profile-card{width:100%;max-height:calc(100dvh - 16px);overflow:auto}
+  .voice-overlay,.call-overlay{padding:8px;align-items:flex-end}
+  .voice-panel,.call-panel{width:100%;max-height:calc(100dvh - 16px);overflow:auto}
+  .voice-controls,.call-controls{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;padding-bottom:max(12px,env(safe-area-inset-bottom))}
+  .voice-control,.call-control{min-height:44px}
+  .toast{bottom:calc(14px + env(safe-area-inset-bottom))}
+}
+@media(hover:none){
+  .message-actions{opacity:1;transform:none}
+  .community-icon:hover,.rail-add:hover,.rail-join:hover,.primary:hover,.send-btn:hover{transform:none}
+}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
+/* Direct-call screen sharing state */
+.call-control.active{background:linear-gradient(135deg,#3b9b77,#24785b);border-color:#65e5b3;color:#fff;box-shadow:0 0 0 3px #43d69b22,0 8px 24px #43d69b24}
+.call-control.active:hover{background:linear-gradient(135deg,#45ad87,#2d8967)}
+.call-video-stage video{object-fit:contain}
+@media(max-width:680px){.call-control{flex:1 1 42%;min-width:120px}}
+/* Live typing feedback */
+.typing-indicator{height:0;min-height:0;overflow:hidden;padding:0 24px;color:var(--muted);font-size:12px;opacity:0;transform:translateY(3px);transition:opacity .16s ease,transform .16s ease,height .16s ease,padding .16s ease}
+.typing-indicator.visible{height:27px;min-height:27px;padding-top:5px;opacity:1;transform:translateY(0)}
+.typing-indicator.visible::after{content:"";display:inline-block;width:4px;height:4px;margin-left:5px;border-radius:50%;background:#a99aff;box-shadow:7px 0 #a99aff,14px 0 #a99aff;animation:zunoTyping .9s infinite ease-in-out alternate}
+@keyframes zunoTyping{from{opacity:.35;transform:translateY(0)}to{opacity:1;transform:translateY(-2px)}}
+@media(max-width:680px){.typing-indicator{padding-left:14px;padding-right:14px}}
+
+/* Friend presence states */
+.friend-info small.friend-presence{display:flex;align-items:center;gap:6px}
+.friend-presence::before{content:"";width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:#7c8496}
+.friend-presence-online::before{background:#45d483;box-shadow:0 0 9px #45d48366}
+.friend-presence-idle::before{background:#e8b65b}
+.friend-presence-dnd::before{background:#f06b75}
+.friend-presence-offline::before{background:#747b8c}
+
+/* Direct-message unread counters */
+.dm-unread-badge{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:#806cf0;color:#fff;font-size:10px;font-weight:800;box-shadow:0 4px 14px #806cf044;animation:zunoRise .18s ease both}
+.friend-row{gap:12px}
+.friend-row .friend-info{min-width:0;flex:1}
+@media(max-width:680px){.dm-unread-badge{min-width:20px;height:20px}}
+
+/* DM conversation navigation and read receipts */
+.dm-back-button{width:32px;height:32px;flex:0 0 32px;border:1px solid #ffffff16;border-radius:10px;background:#ffffff08;color:#c9c4ff;font-size:20px;cursor:pointer;transition:background .18s,transform .18s}
+.dm-back-button:hover{background:#806cf026;transform:translateX(-2px)}
+.dm-read-status{display:block;margin-top:5px;color:#77829b;font-size:10px;text-align:right}
+.dm-read-status.is-read{color:#9d8bff}
+@media(max-width:680px){.dm-back-button{width:30px;height:30px;flex-basis:30px}.crumb{min-width:0}.crumb b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+
+/* Recent direct messages and friend search */
+.dm-directory-tools{margin:18px 0 14px}.dm-directory-tools input{width:100%;max-width:440px;padding:12px 15px;border:1px solid #ffffff16;border-radius:13px;background:#ffffff08;color:inherit;outline:none}.dm-directory-tools input:focus{border-color:#9b83ff88;box-shadow:0 0 0 3px #8b70ff18}.recent-dms-section{margin:12px 0 24px}.recent-dms-section h3{margin:0 0 10px}.recent-dms-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:9px}.recent-dm-row{display:flex;align-items:center;gap:11px;min-width:0;padding:12px;border:1px solid #ffffff12;border-radius:14px;background:#ffffff06;color:inherit;text-align:left;cursor:pointer;transition:background .18s,border-color .18s,transform .18s}.recent-dm-row:hover{background:#9b83ff12;border-color:#9b83ff55;transform:translateY(-1px)}.recent-dm-info{display:flex;flex:1;min-width:0;flex-direction:column;gap:4px}.recent-dm-info b,.recent-dm-info small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.recent-dm-info small{color:#9299ae;font-size:12px}.recent-dm-row time{color:#8990a5;font-size:10px;white-space:nowrap}.recent-dm-row .user-avatar{flex:0 0 38px}
+@media(max-width:680px){.dm-directory-tools input{max-width:none}.recent-dms-list{grid-template-columns:1fr}.recent-dm-row{padding:11px}}
+
+/* Call state and duration polish */
+.call-header{gap:12px;align-items:flex-start}.call-header>div{min-width:0}.call-header p{margin-top:5px}.call-duration{display:inline-flex;align-items:center;margin-top:8px;padding:4px 9px;border:1px solid #8e7aff38;border-radius:999px;background:#8e7aff14;color:#c9bdff;font-size:11px;font-variant-numeric:tabular-nums;letter-spacing:.08em}.call-duration.hidden{display:none}.call-live-dot{flex:0 0 11px;animation:callPulse 1.8s ease-in-out infinite}@keyframes callPulse{0%,100%{opacity:1;box-shadow:0 0 0 0 #23a55955}50%{opacity:.7;box-shadow:0 0 0 7px #23a55900}}
+.call-video-stage:not(.has-remote) #remoteVideo{display:none}.call-video-stage.has-remote #remoteVideo{display:block}.call-video-stage.audio-only .call-avatar{display:grid!important}
+
+
+/* Notification preferences and compact controls */
+.notification-head-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap}
+.notification-head-actions button{border:1px solid var(--zuno-border);border-radius:8px;background:#ffffff08;color:var(--text);padding:6px 9px;font-size:10px;cursor:pointer}
+.notification-head-actions button:hover:not(:disabled){background:#8d7cff22;border-color:#8d7cff66}
+.notification-head-actions button:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:520px){.notifications-head{align-items:flex-start;gap:9px;flex-direction:column}.notification-head-actions{justify-content:flex-start;width:100%}.notification-head-actions button{font-size:9px;padding:7px 8px}}
+
+
+/* Notification center filters and entrance motion */
+.notification-filters{display:flex;gap:6px;padding:10px 14px 8px;border-bottom:1px solid var(--zuno-border);overflow-x:auto;scrollbar-width:none}
+.notification-filters::-webkit-scrollbar{display:none}
+.notification-filters button{flex:0 0 auto;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);padding:7px 10px;font-size:11px;white-space:nowrap;cursor:pointer}
+.notification-filters button:hover{background:#ffffff0a;color:var(--text)}
+.notification-filters button.active{background:#8d7cff22;border-color:#9c8cff55;color:#c8beff}
+.notification-item{animation:zunoRise .22s var(--zuno-ease) both}
+.notification-item.unread{position:relative}
+.notification-item.unread:after{content:"";position:absolute;right:12px;top:50%;width:6px;height:6px;border-radius:50%;background:#a99aff;box-shadow:0 0 10px #a99aff88;transform:translateY(-50%)}
+.notification-empty{padding:24px 16px;text-align:center;font-size:12px}
+
+
+/* Public profile actions */
+.profile-visitor-actions{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 8px}
+.profile-visitor-actions .profile-action{flex:1;min-width:145px}
+.profile-visitor-actions .profile-message-action{background:linear-gradient(135deg,#8068f5,#a06cf3);border-color:transparent;color:#fff}
+.profile-visitor-actions button:disabled{opacity:.55;cursor:not-allowed}
+.profile-presence-label{display:inline-flex;align-items:center;margin:4px 0 12px;padding:5px 9px;border-radius:999px;background:#ffffff0a;border:1px solid var(--zuno-border);font-size:11px;color:var(--muted)}
+@media(max-width:520px){.profile-visitor-actions{flex-direction:column}.profile-visitor-actions .profile-action{width:100%}}
+
+
+/* Profile activity statistics */
+.profile-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.profile-stats>div{min-width:0;text-align:center;padding:13px 8px;border:1px solid var(--zuno-border);border-radius:14px;background:linear-gradient(145deg,#ffffff0a,#ffffff03)}
+.profile-stats>div strong{display:block;font-size:22px;font-weight:800;letter-spacing:-.04em}
+.profile-stats>div small{display:block;margin-top:4px;font-size:9px;letter-spacing:.1em;color:var(--muted)}
+@media(max-width:420px){.profile-stats{gap:6px}.profile-stats>div{padding:10px 4px}.profile-stats>div strong{font-size:19px}.profile-stats>div small{font-size:8px}}
+
+
+/* Profile achievement collection */
+.profile-achievements{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.profile-achievement{display:flex;align-items:center;gap:10px;min-width:0;padding:11px;border:1px solid var(--zuno-border);border-radius:13px;background:linear-gradient(145deg,#ffffff0a,#ffffff03);transition:transform .2s ease,border-color .2s ease,opacity .2s ease}
+.profile-achievement.is-unlocked{border-color:#8b70f566;background:linear-gradient(145deg,#8b70f51c,#ffffff04)}
+.profile-achievement.is-locked{opacity:.48;filter:saturate(.35)}
+.profile-achievement:hover{transform:translateY(-2px)}
+.achievement-icon{display:grid;place-items:center;flex:0 0 36px;width:36px;height:36px;border-radius:11px;background:#8b70f51a;font-size:18px}
+.achievement-copy{display:flex;flex-direction:column;gap:3px;min-width:0}
+.achievement-copy b{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.achievement-copy small{font-size:10px;color:var(--muted);line-height:1.35}
+.achievement-state{margin-left:auto;font-size:12px;flex:0 0 auto;color:#a78bfa}
+@media(max-width:520px){.profile-achievements{grid-template-columns:1fr}.profile-achievement{padding:10px}}
+
+
+/* Profile XP and level progression */
+.profile-level-card{margin:14px 0;padding:15px;border:1px solid #9275f455;border-radius:16px;background:linear-gradient(120deg,#8b70f522,#ffffff04 72%)}
+.profile-level-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.profile-level-top>div:first-child{display:flex;align-items:center;gap:9px}
+.profile-level-top>div:first-child small{font-size:10px;letter-spacing:.12em;color:var(--muted)}
+.profile-level-top>div:first-child strong{display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:#9878f52a;font-size:19px}
+.profile-xp-total{display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.profile-xp-total b{font-size:13px}.profile-xp-total small{font-size:10px;color:var(--muted)}
+.profile-xp-track{height:8px;overflow:hidden;border-radius:99px;background:#ffffff12}
+.profile-xp-track span{display:block;width:0;height:100%;border-radius:inherit;background:linear-gradient(90deg,#8065ef,#c18bff);box-shadow:0 0 14px #9b7aff88;transition:width .7s cubic-bezier(.2,.8,.2,1)}
+
+.profile-level-top>div:first-child{flex-wrap:wrap}.profile-rank-title{padding:5px 9px;border:1px solid #a68aff55;border-radius:99px;background:#9878f51c;color:#c9b8ff;font-size:10px;font-weight:700;letter-spacing:.04em}.profile-level-card{position:relative;overflow:hidden}.profile-level-card:after{content:"";position:absolute;inset:0 auto 0 0;width:38%;pointer-events:none;background:linear-gradient(110deg,#a88aff08,transparent)}
+
+.achievement-progress{height:4px;margin-top:5px;overflow:hidden;border-radius:99px;background:#ffffff12}.achievement-progress span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#8065ef,#c18bff);transition:width .5s ease}.achievement-progress-count{align-self:flex-end;font-size:9px;color:var(--muted)}.profile-achievement.is-unlocked .achievement-progress span{box-shadow:0 0 8px #a88aff88}
