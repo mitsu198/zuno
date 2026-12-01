@@ -496,13 +496,18 @@ async function prepareCallMedia(){
   c.localStream=await navigator.mediaDevices.getUserMedia({audio:true,video:c.mode==="video"});
   $("#localVideo").srcObject=c.localStream;
   $("#callMute").classList.remove("hidden");$("#callHangup").classList.remove("hidden");
+  $("#callScreenShare").classList.remove("hidden");
   if(c.mode==="video")$("#callCamera").classList.remove("hidden");
   return c.localStream;
 }
 function makePeerConnection(){
   const c=state.call;
   c.pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"},{urls:"stun:stun1.l.google.com:19302"}]});
-  c.localStream.getTracks().forEach(track=>c.pc.addTrack(track,c.localStream));
+  c.localStream.getTracks().forEach(track=>{
+    const sender=c.pc.addTrack(track,c.localStream);
+    if(track.kind==="video")c.cameraSender=sender;
+  });
+  if(!c.cameraSender)c.cameraSender=c.pc.addTransceiver("video",{direction:"sendrecv"}).sender;
   c.pc.onicecandidate=e=>{if(e.candidate)state.socket.emit("call:signal",{callId:c.callId,payload:{candidate:e.candidate}})};
   c.pc.ontrack=e=>{
     c.remoteStream=e.streams[0];$("#remoteVideo").srcObject=c.remoteStream;$("#remoteAudio").srcObject=c.remoteStream;$("#callVideoStage").classList.add("has-remote");
@@ -560,8 +565,11 @@ async function onCallSignal({callId,payload}){
 function finishCall(message="",notify=true){
   const c=state.call;if(!c)return;
   if(notify&&c.callId)state.socket?.emit("call:end",{callId:c.callId});
+  if(c.screenStream)c.screenStream.getTracks().forEach(t=>t.stop());
   if(c.localStream)c.localStream.getTracks().forEach(t=>t.stop());
   if(c.pc)c.pc.close();
+  $("#callScreenShare").classList.remove("active");
+  $("#callScreenShare").textContent="Показать экран";
   $("#localVideo").srcObject=null;$("#remoteVideo").srcObject=null;$("#remoteAudio").srcObject=null;$("#callVideoStage").classList.remove("has-remote");
   $("#callMute").classList.remove("muted");$("#callCamera").classList.remove("muted");
   state.call=null;hideCallOverlay();if(message)toast(message);
@@ -578,6 +586,33 @@ $("#callMute").onclick=()=>{
 $("#callCamera").onclick=()=>{
   const t=state.call?.localStream?.getVideoTracks()[0];if(!t)return;t.enabled=!t.enabled;
   $("#callCamera").classList.toggle("muted",!t.enabled);$("#callCamera").textContent=t.enabled?"Камера":"Камера выкл.";
+};
+$("#callScreenShare").onclick=async()=>{
+  const c=state.call;if(!c?.pc)return;
+  if(c.screenStream){
+    const track=c.localStream?.getVideoTracks()[0]||null;
+    try{await c.cameraSender.replaceTrack(track)}catch(e){toast("Не удалось вернуть камеру");return}
+    c.screenStream.getTracks().forEach(t=>t.stop());c.screenStream=null;
+    $("#callScreenShare").classList.remove("active");$("#callScreenShare").textContent="Показать экран";
+    $("#localVideo").srcObject=c.localStream;$("#callVideoStage").classList.toggle("audio-only",c.mode==="audio");
+    return;
+  }
+  if(!navigator.mediaDevices?.getDisplayMedia)return toast("Демонстрация экрана не поддерживается этим браузером");
+  try{
+    c.screenStream=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:{ideal:15,max:30}},audio:false});
+    const track=c.screenStream.getVideoTracks()[0];
+    await c.cameraSender.replaceTrack(track);
+    $("#localVideo").srcObject=c.screenStream;$("#callVideoStage").classList.remove("audio-only");
+    $("#callScreenShare").classList.add("active");$("#callScreenShare").textContent="Остановить показ";
+    track.onended=async()=>{
+      if(state.call!==c)return;
+      const camera=c.localStream?.getVideoTracks()[0]||null;
+      try{await c.cameraSender.replaceTrack(camera)}catch{}
+      c.screenStream?.getTracks().forEach(t=>t.stop());c.screenStream=null;
+      $("#localVideo").srcObject=c.localStream;$("#callScreenShare").classList.remove("active");$("#callScreenShare").textContent="Показать экран";
+      $("#callVideoStage").classList.toggle("audio-only",c.mode==="audio");
+    };
+  }catch(e){c.screenStream?.getTracks().forEach(t=>t.stop());c.screenStream=null;if(e.name!=="NotAllowedError")toast("Не удалось начать демонстрацию экрана")}
 };
 
 function applyTheme(theme){
