@@ -413,6 +413,7 @@ $("#voiceMute").onclick=()=>{const t=state.voiceStream?.getAudioTracks()[0];if(!
 
 
 let notificationItems=[];
+let notificationFilter="all";
 let dmUnreadByUser={};
 let notificationSoundEnabled=localStorage.getItem("zuno_notification_sound")!=="off";
 let notificationAudioContext=null;
@@ -450,8 +451,15 @@ function renderNotifications(){
   const list=$("#notificationsList");if(!list)return;list.innerHTML="";
   const unread=notificationItems.filter(n=>!n.read_at).length;
   const badge=$("#notificationBadge");badge.textContent=unread>99?"99+":String(unread);badge.classList.toggle("hidden",!unread);
-  if(!notificationItems.length){list.innerHTML='<p class="notification-empty">Пока уведомлений нет</p>';return}
-  notificationItems.forEach(n=>{
+  const filtered=notificationItems.filter(n=>{
+    if(notificationFilter==="unread")return !n.read_at;
+    if(notificationFilter==="messages")return n.kind==="dm";
+    if(notificationFilter==="friends")return n.kind==="friend_request"||n.kind==="friend_accepted";
+    return true;
+  });
+  document.querySelectorAll("[data-notification-filter]").forEach(button=>button.classList.toggle("active",button.dataset.notificationFilter===notificationFilter));
+  if(!filtered.length){const empty=document.createElement("p");empty.className="notification-empty";empty.textContent=notificationItems.length?(notificationFilter==="unread"?"Непрочитанных уведомлений нет":notificationFilter==="messages"?"Пока нет сообщений":notificationFilter==="friends"?"Пока нет событий с друзьями":"Здесь пока пусто"):"Пока уведомлений нет";list.append(empty);return}
+  filtered.forEach(n=>{
     const row=document.createElement("button");row.type="button";row.className="notification-item"+(!n.read_at?" unread":"");
     const avatar=document.createElement("span");avatar.className="notification-avatar";avatar.textContent=initials(n.actor?.username||"Z");
     const copy=document.createElement("span");copy.className="notification-copy";
@@ -474,6 +482,7 @@ async function loadNotifications(){
   catch(e){console.warn("Notifications unavailable",e.message)}
 }
 $("#notificationsButton").onclick=async()=>{$("#notificationsPanel").classList.toggle("hidden");if(!$("#notificationsPanel").classList.contains("hidden"))await loadNotifications()};
+document.querySelectorAll("[data-notification-filter]").forEach(button=>button.addEventListener("click",()=>{notificationFilter=button.dataset.notificationFilter;renderNotifications()}));
 $("#notificationSoundToggle").onclick=()=>{notificationSoundEnabled=!notificationSoundEnabled;localStorage.setItem("zuno_notification_sound",notificationSoundEnabled?"on":"off");syncNotificationControls();if(notificationSoundEnabled)playNotificationTone("message")};
 $("#enableDesktopNotifications").onclick=async()=>{if(!("Notification" in window)){toast("Браузер не поддерживает системные уведомления");return}try{const permission=await Notification.requestPermission();syncNotificationControls();toast(permission==="granted"?"Системные уведомления включены": "Разрешение на уведомления не выдано")}catch(e){toast("Не удалось запросить разрешение")}};
 syncNotificationControls();
