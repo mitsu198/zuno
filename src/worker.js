@@ -347,12 +347,22 @@ export default {
       const profile = await env.DB.prepare("SELECT id,username,avatar,banner,bio,custom_status,status,created_at FROM users WHERE id=?").bind(Number(profileMatch[1])).first();
       if (!profile) return Response.json({ error: "Пользователь не найден" }, { status: 404 });
       const profileId = Number(profileMatch[1]);
-      const [friends, communities, messages] = await Promise.all([
+      const [friends, communities, channelMessages, directMessages] = await Promise.all([
         env.DB.prepare("SELECT COUNT(*) AS total FROM friend_requests WHERE status='accepted' AND (requester_id=? OR recipient_id=?)").bind(profileId, profileId).first(),
         env.DB.prepare("SELECT COUNT(*) AS total FROM memberships WHERE user_id=?").bind(profileId).first(),
-        env.DB.prepare("SELECT COUNT(*) AS total FROM messages WHERE user_id=?").bind(profileId).first()
+        env.DB.prepare("SELECT COUNT(*) AS total FROM messages WHERE user_id=?").bind(profileId).first(),
+        env.DB.prepare("SELECT COUNT(*) AS total FROM dm_messages WHERE sender_id=?").bind(profileId).first()
       ]);
-      profile.stats = { friends: friends?.total || 0, communities: communities?.total || 0, messages: messages?.total || 0 };
+      const stats = { friends: friends?.total || 0, communities: communities?.total || 0, messages: (channelMessages?.total || 0) + (directMessages?.total || 0) };
+      profile.stats = stats;
+      profile.achievements = [
+        { id: "hello", icon: "✉", title: "Первое слово", description: "Отправь первое сообщение", unlocked: stats.messages >= 1 },
+        { id: "talkative", icon: "💬", title: "На одной волне", description: "Отправь 100 сообщений", unlocked: stats.messages >= 100 },
+        { id: "friend", icon: "🤝", title: "Не один", description: "Найди первого друга", unlocked: stats.friends >= 1 },
+        { id: "popular", icon: "⭐", title: "Своя компания", description: "Собери 5 друзей", unlocked: stats.friends >= 5 },
+        { id: "founder", icon: "🏠", title: "Основатель", description: "Вступи в первое сообщество", unlocked: stats.communities >= 1 },
+        { id: "explorer", icon: "🌐", title: "Исследователь", description: "Стань участником 3 сообществ", unlocked: stats.communities >= 3 }
+      ];
       return Response.json({ profile });
     }
 
