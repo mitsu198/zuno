@@ -19,7 +19,7 @@ class ZunoSocket {
 }
 
 const $ = s => document.querySelector(s);
-const state = { token: localStorage.getItem("zuno_token"), user: null, communities: [], community: null, channels: [], channel: null, dmUser: null, friendsMode: false, socket: null, call: null, mode: "login", voiceRoom: null, voiceStream: null, voicePeers: new Map(), voiceScreenStream: null, voiceScreenSenders: new Map(), voiceMembers: [], voiceAudioContext: null, voiceMeters: new Map(), voiceMeterFrame: null, preferences: {}, replyTo: null };
+const state = { token: localStorage.getItem("zuno_token"), user: null, communities: [], community: null, channels: [], channel: null, dmUser: null, friendsMode: false, socket: null, call: null, mode: "login", voiceRoom: null, voiceStream: null, voicePeers: new Map(), voiceScreenStream: null, voiceScreenSenders: new Map(), voiceMembers: [], voiceAudioContext: null, voiceMeters: new Map(), voiceMeterFrame: null, preferences: {}, replyTo: null, typingTimeout: null, typingActive: false, typingHideTimeout: null };
 const api = async (url, options={}) => {
   const res = await fetch(url,{...options,headers:{"Content-Type":"application/json",...(state.token?{Authorization:"Bearer "+state.token}:{}),...(options.headers||{})}});
   const data = await res.json().catch(()=>({}));
@@ -116,6 +116,11 @@ async function bootChat(){
     if(state.socket)state.socket.disconnect();
     state.socket=new ZunoSocket(state.token);
     state.socket.on("message:new",m=>{if(!state.dmUser&&state.channel&&String(m.channel_id)===String(state.channel.id))appendMessage(m)});
+    state.socket.on("typing:update",d=>{
+      if(!state.dmUser&&state.channel&&String(d.channel_id)===String(state.channel.id)&&String(d.user_id)!==String(state.user.id)){
+        const el=$("#typingIndicator");el.textContent=d.active?(d.username+" печатает…"):"";el.classList.toggle("visible",!!d.active);
+      }
+    });
     state.socket.on("connect_error",()=>toast("Соединение потеряно. Переподключаемся…"));
     state.socket.on("connect",()=>{if(state.channel)state.socket.emit("channel:join",state.channel.id)});
     state.socket.on("message:updated",m=>{
@@ -169,7 +174,7 @@ async function selectCommunity(c){
 }
 async function selectChannel(ch){
   $("#startAudioCall").classList.add("hidden");$("#startVideoCall").classList.add("hidden");
-  closeMobileSidebar();state.dmUser=null;state.friendsMode=false;state.channel=ch;state.replyTo=null;$("#friendsView").classList.add("hidden");$("#welcome").classList.add("hidden");$("#messageList").classList.remove("hidden");$("#messageForm").classList.remove("hidden");
+  closeMobileSidebar();state.dmUser=null;state.friendsMode=false;state.channel=ch;state.replyTo=null;$("#typingIndicator").textContent="";$("#typingIndicator").classList.remove("visible");$("#friendsView").classList.add("hidden");$("#welcome").classList.add("hidden");$("#messageList").classList.remove("hidden");$("#messageForm").classList.remove("hidden");
   $("#channelTitle").textContent=ch.name;$("#messageInput").placeholder="Написать в #"+ch.name+"...";
   [...$("#channelList").children].forEach((el,i)=>el.classList.toggle("active",state.channels[i]?.id===ch.id));
   if(state.socket)state.socket.emit("channel:join",ch.id);
@@ -242,8 +247,16 @@ function appendMessage(m){
 }
 $("#composerPlus").onclick=()=>pickImage("message");
 $("#miniAvatar").onclick=()=>openProfile();$("#profileAvatar").onclick=()=>openProfile();
+$("#messageInput").addEventListener("input",()=>{
+  if(!state.channel||state.dmUser||!state.socket)return;
+  if(!state.typingActive){state.typingActive=true;state.socket.emit("typing:start",{channelId:state.channel.id})}
+  clearTimeout(state.typingTimeout);
+  state.typingTimeout=setTimeout(()=>{
+    state.typingActive=false;state.socket?.emit("typing:stop",{channelId:state.channel?.id});
+  },1100);
+});
 $("#messageForm").onsubmit=async e=>{
-  e.preventDefault();const content=$("#messageInput").value.trim();if(!content||(!state.channel&&!state.dmUser))return;$("#messageInput").value="";
+  e.preventDefault();const content=$("#messageInput").value.trim();if(!content||(!state.channel&&!state.dmUser))return;$("#messageInput").value="";if(state.typingActive){state.typingActive=false;clearTimeout(state.typingTimeout);state.socket?.emit("typing:stop",{channelId:state.channel?.id})}
   try{
     const url=state.dmUser?"/api/dms/"+state.dmUser.id:"/api/channels/"+state.channel.id+"/messages";
     const payload={content};if(state.channel&&state.replyTo)payload.reply_to=state.replyTo.id;
@@ -456,7 +469,7 @@ async function showFriends(){
 }
 async function openDm(friend){
   if(state.socket&&state.channel)state.socket.emit("channel:leave",state.channel.id);
-  state.dmUser=friend;state.channel=null;state.friendsMode=false;
+  state.dmUser=friend;state.channel=null;state.friendsMode=false;$("#typingIndicator").textContent="";$("#typingIndicator").classList.remove("visible");
   $("#startAudioCall").classList.remove("hidden");$("#startVideoCall").classList.remove("hidden");
   $("#friendsView").classList.add("hidden");$("#welcome").classList.add("hidden");
   $("#messageList").classList.remove("hidden");$("#messageForm").classList.remove("hidden");
