@@ -540,7 +540,7 @@ class ZunoRealtimeRoom {
 
     if (event === "dm:typing:start" || event === "dm:typing:stop") {
       const toUserId=String(data.toUserId||"");
-      if(!/^\\d+$/.test(toUserId)||toUserId===String(own.userId))return;
+      if(!/^\d+$/.test(toUserId)||toUserId===String(own.userId))return;
       const friendship=await this.env.DB.prepare("SELECT 1 AS ok FROM friend_requests WHERE status='accepted' AND ((requester_id=? AND recipient_id=?) OR (requester_id=? AND recipient_id=?))").bind(own.userId,toUserId,toUserId,own.userId).first();
       if(!friendship)return;
       this.broadcast("dm:typing",{user_id:own.userId,username:own.username,active:event==="dm:typing:start"},a=>String(a.userId)===toUserId,socket);
