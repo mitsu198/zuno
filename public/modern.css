@@ -382,3 +382,15 @@ button,.icon-btn,.community-icon,.channel-item,.voice-room-item{touch-action:man
 .achievement-copy small{font-size:10px;color:var(--muted);line-height:1.35}
 .achievement-state{margin-left:auto;font-size:12px;flex:0 0 auto;color:#a78bfa}
 @media(max-width:520px){.profile-achievements{grid-template-columns:1fr}.profile-achievement{padding:10px}}
+
+
+/* Profile XP and level progression */
+.profile-level-card{margin:14px 0;padding:15px;border:1px solid #9275f455;border-radius:16px;background:linear-gradient(120deg,#8b70f522,#ffffff04 72%)}
+.profile-level-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.profile-level-top>div:first-child{display:flex;align-items:center;gap:9px}
+.profile-level-top>div:first-child small{font-size:10px;letter-spacing:.12em;color:var(--muted)}
+.profile-level-top>div:first-child strong{display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:#9878f52a;font-size:19px}
+.profile-xp-total{display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.profile-xp-total b{font-size:13px}.profile-xp-total small{font-size:10px;color:var(--muted)}
+.profile-xp-track{height:8px;overflow:hidden;border-radius:99px;background:#ffffff12}
+.profile-xp-track span{display:block;width:0;height:100%;border-radius:inherit;background:linear-gradient(90deg,#8065ef,#c18bff);box-shadow:0 0 14px #9b7aff88;transition:width .7s cubic-bezier(.2,.8,.2,1)}
