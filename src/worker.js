@@ -361,12 +361,12 @@ export default {
       const nextLevel = level * level * 100;
       profile.progress = { xp, level, current: xp - levelStart, required: nextLevel - levelStart, percent: Math.min(100, Math.floor(((xp - levelStart) / (nextLevel - levelStart)) * 100)) };
       profile.achievements = [
-        { id: "hello", icon: "✉", title: "Первое слово", description: "Отправь первое сообщение", unlocked: stats.messages >= 1 },
-        { id: "talkative", icon: "💬", title: "На одной волне", description: "Отправь 100 сообщений", unlocked: stats.messages >= 100 },
-        { id: "friend", icon: "🤝", title: "Не один", description: "Найди первого друга", unlocked: stats.friends >= 1 },
-        { id: "popular", icon: "⭐", title: "Своя компания", description: "Собери 5 друзей", unlocked: stats.friends >= 5 },
-        { id: "founder", icon: "🏠", title: "Основатель", description: "Вступи в первое сообщество", unlocked: stats.communities >= 1 },
-        { id: "explorer", icon: "🌐", title: "Исследователь", description: "Стань участником 3 сообществ", unlocked: stats.communities >= 3 }
+        { id: "hello", icon: "✉", title: "Первое слово", description: "Отправь первое сообщение", current: Math.min(stats.messages,1), target: 1, unlocked: stats.messages >= 1 },
+        { id: "talkative", icon: "💬", title: "На одной волне", description: "Отправь 100 сообщений", current: Math.min(stats.messages,100), target: 100, unlocked: stats.messages >= 100 },
+        { id: "friend", icon: "🤝", title: "Не один", description: "Найди первого друга", current: Math.min(stats.friends,1), target: 1, unlocked: stats.friends >= 1 },
+        { id: "popular", icon: "⭐", title: "Своя компания", description: "Собери 5 друзей", current: Math.min(stats.friends,5), target: 5, unlocked: stats.friends >= 5 },
+        { id: "founder", icon: "🏠", title: "Основатель", description: "Вступи в первое сообщество", current: Math.min(stats.communities,1), target: 1, unlocked: stats.communities >= 1 },
+        { id: "explorer", icon: "🌐", title: "Исследователь", description: "Стань участником 3 сообществ", current: Math.min(stats.communities,3), target: 3, unlocked: stats.communities >= 3 }
       ];
       return Response.json({ profile });
     }
