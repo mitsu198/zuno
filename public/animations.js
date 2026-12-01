@@ -9,10 +9,14 @@
   ].join(",");
 
   function animateShown(el) {
-    if (!(el instanceof HTMLElement) || el.classList.contains("hidden")) return;
+    if (!(el instanceof HTMLElement)) return;
+    if (el.classList.contains("hidden")) {
+      delete el.dataset.zunoAnimated;
+      return;
+    }
+    if (el.dataset.zunoAnimated === "1") return;
     if (el.matches(".message,.auth-card,.modal,.voice-panel,.call-panel")) return;
-    el.classList.remove("zuno-enter");
-    void el.offsetWidth;
+    el.dataset.zunoAnimated = "1";
     el.classList.add("zuno-enter");
     el.addEventListener("animationend", () => el.classList.remove("zuno-enter"), { once: true });
   }
