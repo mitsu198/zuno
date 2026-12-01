@@ -310,3 +310,9 @@ button,.icon-btn,.community-icon,.channel-item,.voice-room-item{touch-action:man
 .friend-presence-idle::before{background:#e8b65b}
 .friend-presence-dnd::before{background:#f06b75}
 .friend-presence-offline::before{background:#747b8c}
+
+/* Direct-message unread counters */
+.dm-unread-badge{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:#806cf0;color:#fff;font-size:10px;font-weight:800;box-shadow:0 4px 14px #806cf044;animation:zunoRise .18s ease both}
+.friend-row{gap:12px}
+.friend-row .friend-info{min-width:0;flex:1}
+@media(max-width:680px){.dm-unread-badge{min-width:20px;height:20px}}
